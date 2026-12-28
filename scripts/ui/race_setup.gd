@@ -24,5 +24,5 @@ func _ready() -> void:
 		_showroom.show_car(i))))
 	v.add_child(UiKit.button(Loc.t("start"), func() -> void: GameState.start_solo(Settings.driver_index), 360, true))
 	v.add_child(UiKit.button(Loc.t("back"), func() -> void: GameState.goto("menu"), 360))
-	v.add_child(UiKit.label(Loc.t("controls"), 13, UiKit.DIM))
+	v.add_child(UiKit.note(Loc.t("controls"), 480, 12))
 	UiKit.place(panel, Control.PRESET_CENTER_LEFT, 40)

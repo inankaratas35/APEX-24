@@ -1,0 +1,37 @@
+# APEX 24 V2 — build state (READ THIS FIRST after context compaction)
+
+Verification engine: portable Godot 4.3 in `<scratchpad>/godot/` (copied from V1 session). Python venv with
+numpy/scipy/pyyaml in `<scratchpad>/venv/`. Commit after each phase: `feat(v2-phase-X): ...`. Push at end. NO tag.
+
+## Phase 1 — Physics & controls
+- [x] handling_test.gd (keyboard + gamepad bots, dry + rain) + baseline numbers
+      V1 baseline: corner-exit slip angle 1.24 rad (spin), 300 km/h 0.25 s tap yaw 1.34 rad/s
+      V2: 0.044 rad, 0.12 rad/s, all 10 tracks clean laps keys+pad dry+rain
+- [x] tire model + slip-ratio TC (Full/Medium/Off), ABS, stability + counter-steer
+- [x] speed-sensitive steering, keyboard ramping, gamepad curve/deadzone/all devices, vibration, look back
+- [x] assist settings UI, assists replicated to host (scripts/input/input_flags.gd)
+- [x] handling test green, AI retuned (24/24 finish on 10 tracks dry+rain), commit
+## Phase 2 — Audio
+- [ ] CC0 search + licence decision
+- [ ] tools/generate_audio.py → assets/audio/*.wav (6 RPM bands x on/off + SFX)
+- [ ] multi-layer audio controller, buses, mixer sliders, cockpit EQ
+- [ ] audio integrity test, commit
+## Phase 3 — Damage
+- [ ] DamageSystem zones + impacts + mechanical effects
+- [ ] visuals (breakable wings, debris, sparks, smoke), HUD wireframe, lobby setting, net sync
+- [ ] test, commit
+## Phase 4 — Pit stops & tyres
+- [ ] drivable pit lane on 10 tracks, limiter, boxes, crew animation + sfx
+- [ ] 5 compounds wear/temp, sidewall colours, HUD icon, BOX BOX MFD, AI strategy, net sync
+- [ ] test, commit
+## Phase 5 — Ghost system
+- [ ] pileup zone detector, hazard ghosting, start ghost option, visuals, safe re-solidify, net sync
+- [ ] test, commit
+## Phase 6 — Performance
+- [ ] baseline FPS (V1 numbers: low 90 / med 64 / high 54 / ultra 28 avg, 24-car rain 1600x900)
+- [ ] 5 presets, render scale/FSR, fps cap/vsync, scenery chunks near/far, spray culling, car LOD,
+      instance uniforms, sky, shadows, fake wet reflection, AI stagger, pre-warm
+- [ ] benchmark all 5 (avg + 1% low), commit
+## Phase 7 — QA & release
+- [ ] validator, all tests, 10-track race, net test (1 host + 2 clients), screenshots reviewed
+- [ ] release.yml, README, MORNING_REPORT_V2.md (Turkish), push

@@ -26,6 +26,7 @@ func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
+	_root.add_child(PadFocus.new())
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.55)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -45,4 +46,4 @@ func _build() -> void:
 	v.add_child(UiKit.button(Loc.t("main_menu"), func() -> void:
 		Net.leave()
 		GameState.goto("menu"), 360))
-	v.add_child(UiKit.label(Loc.t("controls"), 14, UiKit.DIM))
+	v.add_child(UiKit.note(Loc.t("controls"), 760, 14))

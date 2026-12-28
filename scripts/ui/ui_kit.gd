@@ -24,6 +24,13 @@ static func label(text: String, size: int = 20, color: Color = Color.WHITE) -> L
 	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
 	return l
 
+## Dimmed wrapping paragraph.
+static func note(text: String, width: float, size: int = 14) -> Label:
+	var l := label(text, size, DIM)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = width
+	return l
+
 static func button(text: String, action: Callable, width: float = 320.0, primary: bool = false) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -85,6 +92,7 @@ static func screen(parent: Node) -> Control:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
+	root.add_child(PadFocus.new())
 	return root
 
 static func place(control: Control, preset: Control.LayoutPreset, margin: int = 24) -> void:

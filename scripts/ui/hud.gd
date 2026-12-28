@@ -142,7 +142,7 @@ func refresh(delta: float) -> void:
 	_times.text = "%s\n%s: %s\nS1 %.1f  S2 %.1f  S3 %.1f" % [RaceDirector.format_time(current), Loc.t("best_lap"), RaceDirector.format_time(d["best"]), d["sectors"][0], d["sectors"][1], d["sectors"][2]]
 	_speed.text = str(int(round(me.speed_kmh())))
 	_gear.text = "R" if me.vx < -0.5 else str(me.gear)
-	var lit := int(clampf((me.rpm - 5500.0) / 6500.0, 0.0, 1.0) * 15.0)
+	var lit := int(clampf((me.rpm - 10200.0) / 4600.0, 0.0, 1.0) * 15.0)
 	for i in 15:
 		var on := Color(0.1, 1.0, 0.3) if i < 5 else (Color(1.0, 0.1, 0.1) if i < 10 else Color(0.35, 0.35, 1.0))
 		_leds[i].color = on if i < lit else Color(0.12, 0.13, 0.16)

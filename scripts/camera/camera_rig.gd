@@ -7,6 +7,8 @@ const MODES := ["chase", "tcam", "cockpit"]
 
 var camera: Camera3D
 var mode := 0
+var look_back := false
+var _looked_back := false
 var target: FormulaCarController
 var _yaw := 0.0
 var _shake_time := 0.0
@@ -50,21 +52,28 @@ func update_camera(delta: float) -> void:
 	var basis := target.global_transform.basis
 	if target.visual != null:
 		target.visual.set_helmet_visible(mode != 2)
+	var facing := -1.0 if look_back else 1.0
 	match mode:
 		0:
 			_yaw = lerp_angle(_yaw, target.yaw, 1.0 - exp(-delta * 7.0))
-			var fwd := Vector3(-sin(_yaw), 0, -cos(_yaw))
+			# Snap the chase camera round instead of swinging it through the car.
+			if look_back != _looked_back:
+				_yaw = target.yaw
+				_looked_back = look_back
+			var fwd := Vector3(-sin(_yaw), 0, -cos(_yaw)) * facing
 			var eye := target.global_position - fwd * (7.0 - speed_k * 0.9) + Vector3.UP * (2.05 - speed_k * 0.2)
 			camera.global_position = eye + shake
 			camera.look_at(target.global_position + fwd * 6.0 + Vector3.UP * 0.55)
 			camera.fov = 60.0 + 20.0 * speed_k
 		1:
-			camera.global_position = target.global_position + basis * Vector3(0, 1.38, 0.55) + shake
-			camera.look_at(target.global_position + basis * Vector3(0, 0.55, -9.0))
+			camera.global_position = target.global_position + basis * Vector3(0, 1.38, 0.55 if not look_back else 0.9) + shake
+			camera.look_at(target.global_position + basis * Vector3(0, 0.55, -9.0 * facing))
 			camera.fov = 68.0 + 14.0 * speed_k
 		_:
 			camera.global_position = target.global_position + basis * Vector3(0, 0.845, 0.08) + shake
-			camera.look_at(target.global_position + basis * Vector3(0, 0.66, -8.0))
+			if look_back:
+				camera.global_position = target.global_position + basis * Vector3(0, 1.2, 0.9) + shake
+			camera.look_at(target.global_position + basis * Vector3(0, 0.66, -8.0 * facing))
 			camera.fov = 72.0 + 12.0 * speed_k
 	var strength := 0.075 * clampf((v - 35.0) / 60.0, 0.0, 1.0) if Settings.gfx["motion_blur"] else 0.0
 	_blur_rect.visible = strength > 0.004

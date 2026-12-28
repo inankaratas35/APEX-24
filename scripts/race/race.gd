@@ -13,6 +13,7 @@ var peers: Array[int] = []
 var local_index := 0
 var rig: CameraRig
 var audio: AudioSynth
+var driver_input: DriverInput
 var weather_fx: WeatherFx
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
@@ -73,6 +74,8 @@ func _ready() -> void:
 	director.race_started.connect(_on_go)
 	director.car_finished.connect(_on_car_finished)
 
+	driver_input = DriverInput.new()
+	add_child(driver_input)
 	rig = CameraRig.new()
 	add_child(rig)
 	rig.set_target(cars[local_index])
@@ -119,13 +122,6 @@ func _request_reset() -> void:
 	else:
 		Net.request_reset()
 
-func _read_input(car: FormulaCarController) -> void:
-	car.throttle = Input.get_action_strength("throttle")
-	car.brake = Input.get_action_strength("brake")
-	car.steer_input = Input.get_axis("steer_left", "steer_right")
-	car.drs_request = Input.is_action_pressed("drs")
-	car.ers_request = Input.is_action_pressed("ers")
-
 func _physics_process(delta: float) -> void:
 	sim_step(delta)
 
@@ -148,7 +144,7 @@ func sim_step(delta: float) -> void:
 			ais[local_index] = AIDriverController.new(me, GameState.config["difficulty"])
 		ais[local_index].update(cars, delta, racing)
 	else:
-		_read_input(me)
+		driver_input.apply(me, delta)
 		# Once across the line the car cruises itself in.
 		if director.info[local_index]["finished"]:
 			me.throttle = 0.2
@@ -188,14 +184,13 @@ func _apply_input(car: FormulaCarController, input: Dictionary) -> void:
 	car.throttle = input["throttle"]
 	car.brake = input["brake"]
 	car.steer_input = input["steer"]
-	car.drs_request = int(input["flags"]) & 1 != 0
-	car.ers_request = int(input["flags"]) & 2 != 0
+	InputFlags.apply(car, int(input["flags"]))
 
 func _step_client(delta: float, racing: bool) -> void:
 	var me := local_car()
 	me.wetness = env.wetness
 	_seq += 1
-	Net.send_input(_seq, me.throttle, me.brake, me.steer_input, (1 if me.drs_request else 0) | (2 if me.ers_request else 0))
+	Net.send_input(_seq, me.throttle, me.brake, me.steer_input, InputFlags.encode(me))
 	if racing:
 		me.step(delta)
 		_history[_seq] = [me.position, me.yaw]
@@ -410,6 +405,8 @@ func _process(delta: float) -> void:
 		return
 	rig.update_camera(delta)
 	var me := local_car()
+	rig.look_back = Input.is_action_pressed("look_back")
+	driver_input.feedback(me, delta)
 	var cam := rig.camera.global_position
 	var raining := env.wetness > 0.2 or env.night > 0.5
 	for car in cars:

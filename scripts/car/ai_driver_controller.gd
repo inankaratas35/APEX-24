@@ -60,7 +60,7 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	var angle := atan2(to.dot(car.side()), to.dot(car.forward()))
 	var distance := maxf(Vector2(to.x, to.z).length(), 3.0)
 	var delta := atan(2.0 * 3.5 * sin(angle) / distance)
-	car.steer_input = clampf(delta / FormulaCarController.max_steer_at(car.vx) * 1.05, -1.0, 1.0)
+	car.steer_input = clampf(delta / FormulaCarController.max_steer_at(car.vx, car.wetness) * 1.05, -1.0, 1.0)
 
 	var wet_factor := lerpf(1.0, 0.80, car.wetness)
 	var want := track.line_speed[track.index_at(car.s + 3.0 + v * 0.16)] * pace * wet_factor * (0.5 + 0.5 * car.perf)

@@ -260,6 +260,14 @@ func surface_height(p: Vector3, i: int) -> float:
 	var across := clampf(rel.dot(right[i]), -half_width - 2.0, half_width + 2.0)
 	return pos[i].y + along * tangent[i].y + across * tan(bank[i])
 
+## True when the position is on the pit lane side of the pit wall.
+func in_pit_lane(_s: float, _lateral: float) -> bool:
+	return false
+
+## x = left-most and y = right-most lateral offset a car centre may reach at sample i.
+func lateral_limits(i: int, _current: float) -> Vector2:
+	return Vector2(-(wall_left[i] - 0.95), wall_right[i] - 0.95)
+
 ## Point on the road at arc length s with lateral offset d.
 func point_at(s: float, d: float = 0.0) -> Vector3:
 	var f := fposmod(s, length) / step
