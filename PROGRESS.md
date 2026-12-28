@@ -21,4 +21,4 @@ Design: scenes are tiny `.tscn` roots; everything is built in GDScript. Car phys
 - [x] menu + updater, garage, HUD, race director, pause/settings, results
 ## Phase 7 — Release & QA
 - [x] release.yml, export_presets, README, validator, headless tests, screenshots
-- [ ] MORNING_REPORT.md, push
+- [x] MORNING_REPORT.md, push
