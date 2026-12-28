@@ -10,6 +10,9 @@ static func begin() -> SurfaceTool:
 
 static func commit(st: SurfaceTool, material: Material = null, tangents: bool = true) -> ArrayMesh:
 	if tangents:
+		var vertices: Variant = st.commit_to_arrays()[Mesh.ARRAY_VERTEX]
+		if vertices == null or (vertices as PackedVector3Array).is_empty():
+			return ArrayMesh.new()
 		st.generate_tangents()
 	var mesh := st.commit()
 	if material != null and mesh.get_surface_count() > 0:

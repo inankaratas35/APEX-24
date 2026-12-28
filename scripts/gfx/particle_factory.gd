@@ -2,7 +2,7 @@ class_name ParticleFactory
 extends RefCounted
 ## Shared GPUParticles3D builders for rain, tyre spray, sparks and smoke.
 
-static func _quad(size: Vector2, color: Color, billboard: int, emission: float = 0.0, textured: bool = true) -> QuadMesh:
+static func _quad(size: Vector2, color: Color, billboard: int, emission: float = 0.0, textured: bool = true, fade_near: float = 0.0) -> QuadMesh:
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -12,6 +12,11 @@ static func _quad(size: Vector2, color: Color, billboard: int, emission: float =
 	mat.albedo_color = color
 	if textured:
 		mat.albedo_texture = TextureFactory.soft_dot()
+	if fade_near > 0.0:
+		# Fade out particles close to the lens so they never fill the screen.
+		mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		mat.distance_fade_min_distance = fade_near
+		mat.distance_fade_max_distance = fade_near * 4.0
 	if emission > 0.0:
 		mat.emission_enabled = true
 		mat.emission = Color(color.r, color.g, color.b)
@@ -59,7 +64,7 @@ static func rain(amount: int, area: float, streak: float, alpha: float) -> GPUPa
 	pm.initial_velocity_min = 24.0
 	pm.initial_velocity_max = 30.0
 	pm.gravity = Vector3(0, -4, 0)
-	var p := _emitter(amount, 0.7, pm, _quad(Vector2(0.018, streak), Color(0.72, 0.80, 0.92, alpha), BaseMaterial3D.BILLBOARD_FIXED_Y, 0.0, false))
+	var p := _emitter(amount, 0.7, pm, _quad(Vector2(0.008, streak), Color(0.75, 0.82, 0.93, alpha), BaseMaterial3D.BILLBOARD_FIXED_Y, 0.0, false, 2.0))
 	p.visibility_aabb = AABB(Vector3(-area, -30, -area), Vector3(area * 2, 40, area * 2))
 	p.preprocess = 0.7
 	return p
@@ -75,9 +80,9 @@ static func spray(amount: int) -> GPUParticles3D:
 	pm.gravity = Vector3(0, -3.5, 0)
 	pm.scale_min = 0.7
 	pm.scale_max = 1.3
-	pm.scale_curve = _grow(0.35, 3.2)
-	pm.color_ramp = _fade(0.34)
-	return _emitter(amount, 0.95, pm, _quad(Vector2(1.1, 1.1), Color(0.78, 0.82, 0.88, 1.0), BaseMaterial3D.BILLBOARD_PARTICLES))
+	pm.scale_curve = _grow(0.5, 2.6)
+	pm.color_ramp = _fade(0.11)
+	return _emitter(amount, 0.95, pm, _quad(Vector2(1.0, 1.0), Color(0.80, 0.84, 0.90, 1.0), BaseMaterial3D.BILLBOARD_PARTICLES, 0.0, true, 2.5))
 
 static func sparks() -> GPUParticles3D:
 	var pm := ParticleProcessMaterial.new()

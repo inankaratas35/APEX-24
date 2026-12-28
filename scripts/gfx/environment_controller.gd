@@ -10,8 +10,8 @@ const LOOKS := {
 		"coverage": 0.36, "density": 0.9, "sun_color": Color(1.0, 0.95, 0.86), "sun_energy": 1.6, "sun_elevation": 48.0, "ambient": 0.9, "fog": 0.0002, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0},
 	"overcast": {"zenith": Color(0.30, 0.36, 0.46), "horizon": Color(0.58, 0.62, 0.68), "cloud_light": Color(0.80, 0.82, 0.86), "cloud_dark": Color(0.34, 0.37, 0.43),
 		"coverage": 0.78, "density": 1.2, "sun_color": Color(0.85, 0.88, 0.95), "sun_energy": 0.7, "sun_elevation": 52.0, "ambient": 1.1, "fog": 0.0007, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0},
-	"rain": {"zenith": Color(0.12, 0.15, 0.20), "horizon": Color(0.34, 0.38, 0.44), "cloud_light": Color(0.46, 0.50, 0.56), "cloud_dark": Color(0.13, 0.15, 0.19),
-		"coverage": 0.95, "density": 1.5, "sun_color": Color(0.70, 0.76, 0.88), "sun_energy": 0.45, "sun_elevation": 55.0, "ambient": 1.0, "fog": 0.0028, "wet": 1.0, "rain": 1.0, "stars": 0.0, "night": 0.0, "exposure": 1.05},
+	"rain": {"zenith": Color(0.22, 0.27, 0.35), "horizon": Color(0.52, 0.57, 0.64), "cloud_light": Color(0.66, 0.70, 0.77), "cloud_dark": Color(0.22, 0.25, 0.30),
+		"coverage": 0.95, "density": 1.5, "sun_color": Color(0.72, 0.78, 0.90), "sun_energy": 0.8, "sun_elevation": 55.0, "ambient": 1.5, "fog": 0.0024, "wet": 1.0, "rain": 1.0, "stars": 0.0, "night": 0.0, "exposure": 1.2},
 	"sunset": {"zenith": Color(0.14, 0.18, 0.45), "horizon": Color(0.98, 0.52, 0.24), "cloud_light": Color(1.0, 0.68, 0.45), "cloud_dark": Color(0.36, 0.22, 0.36),
 		"coverage": 0.42, "density": 1.0, "sun_color": Color(1.0, 0.56, 0.28), "sun_energy": 1.7, "sun_elevation": 11.0, "ambient": 0.9, "fog": 0.0006, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0},
 	"night": {"zenith": Color(0.004, 0.007, 0.022), "horizon": Color(0.045, 0.055, 0.11), "cloud_light": Color(0.09, 0.10, 0.16), "cloud_dark": Color(0.02, 0.025, 0.045),
@@ -128,7 +128,7 @@ func _apply_look(l: Dictionary) -> void:
 
 func _apply_ssr() -> void:
 	environment.ssr_enabled = Settings.gfx["ssr"]
-	environment.ssr_max_steps = int(lerpf(32.0, 96.0, wetness))
+	environment.ssr_max_steps = int(lerpf(24.0, 96.0 if Settings.preset == 3 else 48.0, wetness))
 	environment.ssr_fade_in = 0.1
 	environment.ssr_fade_out = 2.5
 	environment.ssr_depth_tolerance = 0.3
@@ -138,8 +138,8 @@ func apply_graphics() -> void:
 		return
 	_apply_ssr()
 	environment.sdfgi_enabled = Settings.gfx["sdfgi"]
-	environment.sdfgi_cascades = 4
-	environment.sdfgi_min_cell_size = 0.8
+	environment.sdfgi_cascades = 4 if Settings.preset == 3 else 2
+	environment.sdfgi_min_cell_size = 0.8 if Settings.preset == 3 else 1.6
 	environment.sdfgi_use_occlusion = false
 	environment.ssao_enabled = Settings.gfx["ssao"]
 	environment.ssao_radius = 1.4
@@ -147,6 +147,9 @@ func apply_graphics() -> void:
 	environment.ssil_enabled = Settings.gfx["ssil"]
 	environment.ssil_radius = 4.0
 	sky_material.set_shader_parameter("cloud_steps", int(Settings.gfx["clouds"]))
+	var viewport := get_viewport()
+	viewport.msaa_3d = Viewport.MSAA_4X if Settings.preset == 3 else Viewport.MSAA_DISABLED
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if Settings.preset == 3 else Viewport.SCREEN_SPACE_AA_FXAA
 	var quality := int(Settings.gfx["shadows"])
-	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 4096, 8192][quality], true)
-	sun.directional_shadow_max_distance = [90.0, 160.0, 260.0, 340.0][quality]
+	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 4096, 8192][quality], true)
+	sun.directional_shadow_max_distance = [90.0, 140.0, 200.0, 340.0][quality]

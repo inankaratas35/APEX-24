@@ -48,6 +48,8 @@ func update_camera(delta: float) -> void:
 	if target.on_kerb or target.off_track:
 		shake = Vector3(sin(_shake_time * 71.0), sin(_shake_time * 93.0), 0) * 0.022 * clampf(v / 30.0, 0.0, 1.0)
 	var basis := target.global_transform.basis
+	if target.visual != null:
+		target.visual.set_helmet_visible(mode != 2)
 	match mode:
 		0:
 			_yaw = lerp_angle(_yaw, target.yaw, 1.0 - exp(-delta * 7.0))
@@ -61,8 +63,8 @@ func update_camera(delta: float) -> void:
 			camera.look_at(target.global_position + basis * Vector3(0, 0.55, -9.0))
 			camera.fov = 68.0 + 14.0 * speed_k
 		_:
-			camera.global_position = target.global_position + basis * Vector3(0, 0.98, 0.02) + shake
-			camera.look_at(target.global_position + basis * Vector3(0, 0.80, -8.0))
+			camera.global_position = target.global_position + basis * Vector3(0, 0.845, 0.08) + shake
+			camera.look_at(target.global_position + basis * Vector3(0, 0.66, -8.0))
 			camera.fov = 72.0 + 12.0 * speed_k
 	var strength := 0.075 * clampf((v - 35.0) / 60.0, 0.0, 1.0) if Settings.gfx["motion_blur"] else 0.0
 	_blur_rect.visible = strength > 0.004

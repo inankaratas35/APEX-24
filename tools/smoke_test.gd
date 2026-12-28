@@ -49,6 +49,7 @@ func _test_track(index: int, laps: int, weather: String) -> void:
 	GameState.grid = GameState.build_grid({1: 0}, true, 5)
 	var race: Node = load("res://scenes/race.tscn").instantiate()
 	race.autopilot = true
+	race.end_enabled = false
 	add_child(race)
 	race.set_physics_process(false)
 	_geometry(race.track, label)

@@ -36,7 +36,9 @@ func _build() -> void:
 	var v := UiKit.vbox(10)
 	centre.add_child(v)
 	v.add_child(UiKit.label(Loc.t("paused"), 42))
-	v.add_child(UiKit.button(Loc.t("resume"), toggle, 360, true))
+	var resume := UiKit.button(Loc.t("resume"), toggle, 360, true)
+	v.add_child(resume)
+	resume.grab_focus.call_deferred()
 	if not Net.is_active():
 		v.add_child(UiKit.button(Loc.t("restart"), func() -> void: GameState.goto("race"), 360))
 	v.add_child(UiKit.button(Loc.t("settings"), func() -> void: _root.add_child(SettingsPanel.new()), 360))

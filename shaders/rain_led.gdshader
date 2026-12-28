@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode unshaded;
 
 uniform float blink = 1.0;
-uniform float brightness = 9.0;
+uniform float brightness = 4.0;
 
 void fragment() {
 	float pulse = mix(1.0, step(0.5, fract(TIME * 4.0)), blink);

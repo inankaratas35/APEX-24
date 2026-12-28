@@ -11,6 +11,7 @@ const LED := preload("res://shaders/rain_led.gdshader")
 static var _shared: Dictionary = {}
 
 var driver_index := 0
+var _helmet: Node3D
 var _wheels: Array[Node3D] = []
 var _steer_pivots: Array[Node3D] = []
 var _flap: Node3D
@@ -99,7 +100,7 @@ func setup(index: int) -> void:
 		var spin := Node3D.new()
 		mirror.add_child(spin)
 		_part(meshes[kind + "_tyre"], shared["tyre"], spin)
-		_part(meshes[kind + "_rim"], shared["rim"], spin)
+		_part(meshes[kind + "_rim"], shared["rim"], spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_wheels.append(spin)
 		if front:
 			_steer_pivots.append(pivot)
@@ -114,6 +115,8 @@ func setup(index: int) -> void:
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
+	_helmet = Node3D.new()
+	add_child(_helmet)
 	var color: Color = data["helmet_color"]
 	var shell := StandardMaterial3D.new()
 	shell.albedo_color = color
@@ -123,11 +126,11 @@ func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.15
 	sphere.height = 0.30
-	var head := _part(sphere, shell)
+	var head := _part(sphere, shell, _helmet)
 	head.position = Vector3(0, 0.77, 0.12)
 	var visor := BoxMesh.new()
 	visor.size = Vector3(0.21, 0.065, 0.05)
-	_part(visor, shared["visor"]).position = Vector3(0, 0.78, -0.015)
+	_part(visor, shared["visor"], _helmet).position = Vector3(0, 0.78, -0.015)
 	var trim := StandardMaterial3D.new()
 	trim.albedo_color = color.inverted()
 	trim.roughness = 0.2
@@ -136,25 +139,25 @@ func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 		0:
 			var m := BoxMesh.new()
 			m.size = Vector3(0.045, 0.05, 0.24)
-			_part(m, trim).position = Vector3(0, 0.90, 0.12)
+			_part(m, trim, _helmet).position = Vector3(0, 0.90, 0.12)
 		1:
 			for dy in [0.075, 0.115]:
 				var t := TorusMesh.new()
 				t.inner_radius = sqrt(0.0225 - dy * dy) - 0.01
 				t.outer_radius = sqrt(0.0225 - dy * dy) + 0.008
-				_part(t, trim).position = Vector3(0, 0.77 + dy, 0.12)
+				_part(t, trim, _helmet).position = Vector3(0, 0.77 + dy, 0.12)
 		2:
 			var t := TorusMesh.new()
 			t.inner_radius = 0.135
 			t.outer_radius = 0.158
-			var ring := _part(t, trim)
+			var ring := _part(t, trim, _helmet)
 			ring.position = Vector3(0, 0.77, 0.12)
 			ring.rotation.z = PI * 0.5
 		_:
 			for side in [-1.0, 1.0]:
 				var m := BoxMesh.new()
 				m.size = Vector3(0.025, 0.06, 0.2)
-				_part(m, trim).position = Vector3(side * 0.09, 0.88, 0.13)
+				_part(m, trim, _helmet).position = Vector3(side * 0.09, 0.88, 0.13)
 
 func _label(text: String, size: int, color: Color, pos: Vector3, rot: Vector3, pixel: float) -> void:
 	var l := Label3D.new()
@@ -177,7 +180,10 @@ func _build_decals(data: Dictionary, team: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024)
 		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030)
-	_label(String(team["name"]).to_upper(), 64, ink, Vector3(0, 0.74, 2.45), Vector3.ZERO, 0.0022)
+
+## The helmet is hidden while the camera sits inside it.
+func set_helmet_visible(value: bool) -> void:
+	_helmet.visible = value
 
 func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led_on: bool) -> void:
 	_spin = fmod(_spin - speed / CarMeshBuilder.WHEEL_R * delta, TAU)
@@ -191,4 +197,4 @@ func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led
 		_flap.rotation.x = lerpf(-0.6, -0.02, _flap_angle)
 	if _led_material != null:
 		_led_material.set_shader_parameter("blink", 1.0 if led_on else 0.0)
-		_led_material.set_shader_parameter("brightness", 9.0 if led_on else 1.2)
+		_led_material.set_shader_parameter("brightness", 4.0 if led_on else 0.8)

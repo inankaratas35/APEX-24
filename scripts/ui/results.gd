@@ -5,7 +5,6 @@ func _ready() -> void:
 	var showroom := Showroom.new()
 	add_child(showroom)
 	showroom.spin_speed = 0.0
-	showroom.turntable.visible = true
 	var results: Array = GameState.results
 	var spots := [[Vector3(0, 1.0, 0), 1.0], [Vector3(-4.2, 0.6, 1.0), 0.6], [Vector3(4.2, 0.35, 1.0), 0.35]]
 	for i in mini(3, results.size()):
@@ -23,7 +22,7 @@ func _ready() -> void:
 		name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		name_tag.position = at + Vector3(0, 2.0, 0)
 		add_child(name_tag)
-	showroom.frame(Vector3(4.5, 4.4, -14.5), Vector3(4.6, 0.8, 0))
+	showroom.frame(Vector3(-4.0, 4.4, -15.5), Vector3(-4.2, 0.8, 0))
 
 	var root := UiKit.screen(self)
 	var panel := UiKit.panel(14)

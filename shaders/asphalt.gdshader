@@ -35,9 +35,9 @@ void fragment() {
 
 	float puddle = smoothstep(0.50, 0.72, noise(world_pos.xz * 0.14) * 0.7 + noise(world_pos.xz * 0.47) * 0.3) * apex_wetness;
 	float wet = apex_wetness;
-	ALBEDO = col * mix(1.0, 0.45, wet);
-	ROUGHNESS = mix(mix(0.88, 0.22, wet), 0.02, puddle);
-	SPECULAR = mix(0.4, 0.7, wet);
+	ALBEDO = col * mix(1.0, 0.7, wet);
+	ROUGHNESS = mix(mix(0.88, 0.16, wet), 0.02, puddle);
+	SPECULAR = mix(0.4, 0.85, wet);
 	METALLIC = 0.35 * puddle;
 
 	vec3 grain_n = texture(grain_normal, world_pos.xz * 0.45).rgb;
@@ -45,5 +45,5 @@ void fragment() {
 	vec3 r2 = texture(ripple_normal, world_pos.xz * 0.83 - vec2(TIME * 0.06, TIME * 0.11)).rgb;
 	vec3 ripple = normalize((r1 + r2) - 1.0) * 0.5 + 0.5;
 	NORMAL_MAP = mix(grain_n, mix(vec3(0.5, 0.5, 1.0), ripple, 0.35), puddle);
-	NORMAL_MAP_DEPTH = mix(0.9, 0.35, wet * 0.7);
+	NORMAL_MAP_DEPTH = mix(0.9, 0.14, wet);
 }

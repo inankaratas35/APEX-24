@@ -1,0 +1,65 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  export:
+    name: Export and publish
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install export templates
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates
+          mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+
+      - name: Stamp version and repository slug
+        run: |
+          echo "${GITHUB_REF_NAME#v}" > VERSION
+          sed -i "s|^const REPO_SLUG := .*|const REPO_SLUG := \"${GITHUB_REPOSITORY}\"|" data/config.gd
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Smoke test
+        run: godot --headless --path . res://tools/smoke_test.tscn -- 0 1
+
+      - name: Export Windows
+        run: |
+          mkdir -p build/windows
+          godot --headless --path . --export-release "Windows Desktop" build/windows/APEX24.exe
+          test -s build/windows/APEX24.exe
+
+      - name: Export Linux
+        run: |
+          mkdir -p build/linux
+          godot --headless --path . --export-release "Linux" build/linux/APEX24.x86_64
+          test -s build/linux/APEX24.x86_64
+          chmod +x build/linux/APEX24.x86_64
+
+      - name: Package
+        run: |
+          (cd build/windows && zip -9 -r ../APEX24-Windows.zip .)
+          (cd build/linux && zip -9 -r ../APEX24-Linux.zip .)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: APEX 24 ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            build/APEX24-Windows.zip
+            build/APEX24-Linux.zip

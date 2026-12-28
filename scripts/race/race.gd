@@ -18,8 +18,9 @@ var hud: CanvasLayer
 var pause_menu: CanvasLayer
 var authority := true
 var visuals := true
-## Test hook: drive the local car with the AI.
+## Test hooks: drive the local car with the AI, or keep the scene open after the flag.
 var autopilot := false
+var end_enabled := true
 
 var _snap_clock := 0.0
 var _weather_clock := 0.0
@@ -43,6 +44,7 @@ func _ready() -> void:
 
 	track = TrackGenerator.new()
 	add_child(track)
+	track.floodlit = config["weather"] == "night"
 	track.build(config["track"], visuals)
 	env = EnvironmentController.new()
 	add_child(env)
@@ -389,13 +391,13 @@ func _on_car_finished(i: int) -> void:
 		hud.show_banner(Loc.t("finished"), 6.0)
 
 func _check_end(delta: float) -> void:
-	if _closed or director.winner_time < 0.0:
+	if _closed or not end_enabled or director.winner_time < 0.0:
 		return
 	var me_done: bool = director.info[local_index]["finished"]
 	# Solo players do not wait for the whole field.
 	if director.should_close() or (not Net.is_active() and me_done):
 		_end_delay += delta
-		if _end_delay > 5.0 and visuals:
+		if _end_delay > 5.0:
 			_closed = true
 			if Net.is_active():
 				Net.end_race(director.results())

@@ -6,8 +6,8 @@ var _near: GPUParticles3D
 var _far: GPUParticles3D
 
 func _ready() -> void:
-	_near = ParticleFactory.rain(2600, 12.0, 0.55, 0.42)
-	_far = ParticleFactory.rain(4200, 42.0, 0.9, 0.22)
+	_near = ParticleFactory.rain(2400, 12.0, 0.45, 0.34)
+	_far = ParticleFactory.rain(4000, 42.0, 0.8, 0.18)
 	add_child(_near)
 	add_child(_far)
 

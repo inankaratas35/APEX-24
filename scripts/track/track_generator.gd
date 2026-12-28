@@ -26,6 +26,8 @@ var line := PackedFloat32Array()        # racing line lateral offset, positive =
 var line_speed := PackedFloat32Array()
 var drs_zones: Array = []               # [start_s, end_s]
 var tunnel_range: Array = []
+## Set before build() to light the circuit for a night session.
+var floodlit := false
 var bounds := AABB()
 var start_lamps: Array[StandardMaterial3D] = []
 var _hash: Dictionary = {}

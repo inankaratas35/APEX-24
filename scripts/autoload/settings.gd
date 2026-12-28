@@ -6,10 +6,10 @@ signal graphics_changed
 const PATH := "user://settings.cfg"
 const PRESET_NAMES: Array[String] = ["low", "medium", "high", "ultra"]
 const PRESETS: Array[Dictionary] = [
-	{"ssr": false, "sdfgi": false, "ssao": false, "ssil": false, "trees": 6000, "shadows": 0, "clouds": 8, "motion_blur": false, "spray": 40},
-	{"ssr": true, "sdfgi": false, "ssao": true, "ssil": false, "trees": 12000, "shadows": 1, "clouds": 16, "motion_blur": true, "spray": 80},
-	{"ssr": true, "sdfgi": true, "ssao": true, "ssil": true, "trees": 22000, "shadows": 2, "clouds": 28, "motion_blur": true, "spray": 140},
-	{"ssr": true, "sdfgi": true, "ssao": true, "ssil": true, "trees": 32000, "shadows": 3, "clouds": 48, "motion_blur": true, "spray": 220},
+	{"ssr": false, "sdfgi": false, "ssao": false, "ssil": false, "trees": 6000, "shadows": 0, "clouds": 8, "motion_blur": false, "spray": 80},
+	{"ssr": true, "sdfgi": false, "ssao": true, "ssil": false, "trees": 12000, "shadows": 1, "clouds": 16, "motion_blur": true, "spray": 160},
+	{"ssr": true, "sdfgi": true, "ssao": true, "ssil": false, "trees": 22000, "shadows": 2, "clouds": 28, "motion_blur": true, "spray": 260},
+	{"ssr": true, "sdfgi": true, "ssao": true, "ssil": true, "trees": 32000, "shadows": 3, "clouds": 48, "motion_blur": true, "spray": 380},
 ]
 
 var preset := 2

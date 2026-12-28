@@ -31,12 +31,12 @@ func _ready() -> void:
 		var l := OmniLight3D.new()
 		l.position = spec[0]
 		l.light_color = spec[1]
-		l.light_energy = 3.0
+		l.light_energy = 2.0
 		l.omni_range = 16.0
 		add_child(l)
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = Vector2(60, 60)
-	floor_mesh.material = RoadBuilder.flat_material(Color(0.03, 0.032, 0.04), 0.12, 0.5)
+	floor_mesh.material = RoadBuilder.flat_material(Color(0.03, 0.032, 0.04), 0.42, 0.3)
 	var floor_node := MeshInstance3D.new()
 	floor_node.mesh = floor_mesh
 	floor_node.position.y = -0.11

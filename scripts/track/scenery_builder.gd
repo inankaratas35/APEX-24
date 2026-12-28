@@ -28,7 +28,7 @@ func build(track: TrackGenerator) -> void:
 
 func apply_graphics() -> void:
 	var fraction := clampf(float(Settings.gfx["trees"]) / MAX_TREES, 0.0, 1.0)
-	var shadows := int(Settings.gfx["shadows"]) >= 2
+	var shadows := int(Settings.gfx["shadows"]) >= 3
 	for mmi in _vegetation:
 		mmi.multimesh.visible_instance_count = int(mmi.multimesh.instance_count * fraction)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -349,7 +349,7 @@ func _build_fences_and_poles() -> void:
 		s += 6.0
 	_scatter(fence, fences, [], 260.0, false, false)
 
-	var night_track: bool = t.data["weather"] == "night" or t.data["biome"] == "city"
+	var night_track: bool = t.floodlit or t.data["biome"] == "city"
 	var pole := MeshUtil.begin()
 	MeshUtil.box(pole, Vector3(0, 6.0, 0), Vector3(0.22, 12.0, 0.22), Basis.IDENTITY, steel)
 	MeshUtil.box(pole, Vector3(-0.8, 12.0, 0), Vector3(1.8, 0.2, 0.3), Basis.IDENTITY, steel)
@@ -359,7 +359,7 @@ func _build_fences_and_poles() -> void:
 	lamp.material = RoadBuilder.flat_material(Color(1.0, 0.96, 0.85), 0.3, 0.0, 6.0 if night_track else 0.3)
 	var poles: Array = []
 	var lamps: Array = []
-	var spacing := 55.0
+	var spacing := 42.0 if night_track else 55.0
 	var k := 0
 	s = 10.0
 	while s < t.length:
@@ -373,12 +373,13 @@ func _build_fences_and_poles() -> void:
 		if not t.in_tunnel(s) and t.clearance(at, t.half_width + 2.0) > t.half_width + 0.5:
 			poles.append(tr)
 			lamps.append(tr * Transform3D(Basis.IDENTITY, Vector3(-1.5, 11.85, 0)))
-			if night_track and k % 2 == 0:
+			if night_track:
 				var light := OmniLight3D.new()
 				light.position = tr * Vector3(-4.0, 10.0, 0)
-				light.omni_range = 34.0
-				light.light_energy = 3.2
-				light.light_color = Color(0.45, 0.75, 1.0) if t.data["biome"] == "city" and k % 4 == 0 else Color(1.0, 0.93, 0.82)
+				light.omni_range = 38.0
+				light.light_energy = 6.0
+				light.omni_attenuation = 0.8
+				light.light_color = Color(0.45, 0.75, 1.0) if t.data["biome"] == "city" and k % 2 == 0 else Color(1.0, 0.93, 0.82)
 				light.distance_fade_enabled = true
 				light.distance_fade_begin = 220.0
 				light.distance_fade_length = 60.0
