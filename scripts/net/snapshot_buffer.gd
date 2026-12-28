@@ -51,6 +51,7 @@ static func write_car(buffer: StreamPeerBuffer, car: FormulaCarController, compl
 	var flags := (1 if car.drs_open else 0) | (2 if car.brake > 0.2 else 0) | (4 if car.lockup else 0) | (8 if finished else 0) | (16 if car.ers_active else 0)
 	buffer.put_u8(flags)
 	buffer.put_8(clampi(completed, -1, 120))
+	buffer.put_data(car.damage.to_bytes())
 
 static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	var x := buffer.get_float()
@@ -61,4 +62,5 @@ static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	state["steer"] = buffer.get_16() / 10000.0
 	state["flags"] = buffer.get_u8()
 	state["completed"] = buffer.get_8()
+	state["damage"] = (buffer.get_data(DamageModel.COUNT)[1] as PackedByteArray)
 	return state

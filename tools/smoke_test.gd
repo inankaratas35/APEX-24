@@ -71,6 +71,12 @@ func _test_track(index: int, laps: int, weather: String) -> void:
 					_fail("%s: car %d left the surface at step %d (%s)" % [label, car.driver_index, steps, car.position])
 					race.queue_free()
 					return
+	var broken := 0
+	var wear := 0.0
+	for car in race.cars:
+		broken += 1 if car.damage.needs_repair() else 0
+		wear += car.damage.total_loss()
+	print("  damage: cars needing repair=%d, average zone loss=%.2f" % [broken, wear / race.cars.size()])
 	var finished := 0
 	var best := INF
 	var slowest_completed := 999

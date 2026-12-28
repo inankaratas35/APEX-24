@@ -15,6 +15,12 @@ var _helmet: Node3D
 var _wheels: Array[Node3D] = []
 var _steer_pivots: Array[Node3D] = []
 var _flap: Node3D
+var _wing_left: Node3D
+var _wing_right: Node3D
+var _plate_left: MeshInstance3D
+var _plate_right: MeshInstance3D
+var _rear_wing: Node3D
+var _paint: ShaderMaterial
 var _led_material: ShaderMaterial
 var _flap_angle := 0.0
 var _spin := 0.0
@@ -73,9 +79,20 @@ func setup(index: int) -> void:
 	paint.set_shader_parameter("accent", team["accent"])
 	paint.set_shader_parameter("style", float(RosterData.TEAMS.find(team) % 3))
 
+	_paint = paint
 	_part(meshes["paint"], paint)
 	_part(meshes["carbon"], shared["carbon"])
 	_part(meshes["suit"], shared["suit"])
+
+	_wing_left = _breakable(Vector3(-0.1, 0.18, -2.7))
+	_wing_right = _breakable(Vector3(0.1, 0.18, -2.7))
+	_rear_wing = _breakable(Vector3(0, 0.45, 2.2))
+	for entry in [[_wing_left, "fw_l"], [_wing_right, "fw_r"], [_rear_wing, "rw"]]:
+		var holder: Node3D = entry[0].get_child(0)
+		_part(meshes[entry[1] + "_paint"], paint, holder)
+		_part(meshes[entry[1] + "_carbon"], shared["carbon"], holder)
+	_plate_left = _part(meshes["fw_l_plate"], paint, _wing_left.get_child(0))
+	_plate_right = _part(meshes["fw_r_plate"], paint, _wing_right.get_child(0))
 
 	_flap = Node3D.new()
 	_flap.position = Vector3(0, 0.95, 2.26)
@@ -180,6 +197,39 @@ func _build_decals(data: Dictionary, team: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024)
 		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030)
+
+## A pivot with a counter-offset child, so parts hinge at `pivot` while their meshes keep
+## car coordinates (the livery shader depends on them).
+func _breakable(pivot: Vector3) -> Node3D:
+	var node := Node3D.new()
+	node.position = pivot
+	add_child(node)
+	var holder := Node3D.new()
+	holder.position = -pivot
+	node.add_child(holder)
+	return node
+
+## Bends, sheds and removes parts to match the damage zones.
+func set_damage(model: DamageModel) -> void:
+	_paint.set_shader_parameter("scratch", model.scratches)
+	for entry in [[_wing_left, _plate_left, model.zones[DamageModel.Zone.FRONT_WING_L], -1.0], [_wing_right, _plate_right, model.zones[DamageModel.Zone.FRONT_WING_R], 1.0]]:
+		var wing: Node3D = entry[0]
+		var health: float = entry[2]
+		var side: float = entry[3]
+		var bend := clampf((0.85 - health) / 0.55, 0.0, 1.0)
+		wing.rotation = Vector3(-0.10 * bend, side * 0.12 * bend, -side * 0.30 * bend)
+		wing.position.y = 0.18 - 0.07 * bend
+		(entry[1] as MeshInstance3D).visible = health > 0.62
+		wing.visible = health > 0.28
+	var rear: float = model.zones[DamageModel.Zone.REAR_WING]
+	var lean := clampf((0.75 - rear) / 0.5, 0.0, 1.0)
+	_rear_wing.rotation = Vector3(0.28 * lean, 0.0, 0.14 * lean)
+	_rear_wing.visible = rear > 0.2
+	_flap.visible = rear > 0.45
+
+## Current state of the breakable parts, for tests.
+func parts_visible() -> Array:
+	return [_wing_left.visible, _wing_right.visible, _rear_wing.visible]
 
 ## The helmet is hidden while the camera sits inside it.
 func set_helmet_visible(value: bool) -> void:

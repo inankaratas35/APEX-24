@@ -43,6 +43,8 @@ var visual: CarVisual
 var fx: CarFx
 var driver_index := 0
 var perf := 1.0
+var damage := DamageModel.new()
+var damage_mode: int = DamageModel.Mode.STANDARD
 
 # Inputs.
 var throttle := 0.0
@@ -63,7 +65,7 @@ var downforce_front := 1.0
 var downforce_rear := 1.0
 var drag_mult := 1.0
 var power_mult := 1.0
-var steer_pull := 0.0
+var steer_pull := 0.0         # fraction of the current lock
 var bumpiness := 0.0
 var drs_broken := false
 var speed_limit := 0.0       # m/s, 0 = none
@@ -114,6 +116,7 @@ func setup(driver: int, generator: TrackGenerator, equal_performance: bool, with
 	driver_index = driver
 	track = generator
 	perf = 1.0 if equal_performance else float(RosterData.team_of(driver)["perf"])
+	damage.changed.connect(func(_lost: float) -> void: apply_condition())
 	if with_visual:
 		visual = CarVisual.new()
 		add_child(visual)
@@ -146,6 +149,12 @@ func place(world_pos: Vector3, heading: float) -> void:
 		_ground[i] = base
 		_ground_prev[i] = base
 	_apply_transform()
+
+## Re-derives the driving modifiers and the look of the car from its damage.
+func apply_condition() -> void:
+	damage.apply_to(self, damage_mode)
+	if visual != null:
+		visual.set_damage(damage)
 
 ## Zeroes all motion, including wheel spin.
 func stop() -> void:
@@ -190,6 +199,7 @@ static func max_steer_at(v: float, wet: float = 0.0) -> float:
 
 func step(dt: float) -> void:
 	wall_hit = 0.0
+	damage.tick(dt)
 	if drs_request and not drs_broken and track.in_drs_zone(s) and brake < 0.1 and vx > 20.0:
 		drs_open = true
 	if brake > 0.1 or drs_broken or not track.in_drs_zone(s):
@@ -246,7 +256,7 @@ func _substep(dt: float) -> void:
 		command = wanted * (1.0 + minf(absf(rear_slide) * 3.0, 1.0))
 	if stability_assist and v > 10.0 and vx > 0.0 and absf(rear_slide) > 0.07:
 		command += signf(rear_slide) * minf((absf(rear_slide) - 0.07) * 0.8, 0.16)
-	command += steer_pull * clampf(v / 30.0, 0.0, 1.0)
+	command += steer_pull * lock * clampf(v / 30.0, 0.0, 1.0)
 	steer = move_toward(steer, clampf(command, -0.4, 0.4), dt * 2.2)
 
 	slip_angle_front = atan2(vy + AXLE_F * yaw_rate, vx_abs) - steer * direction
@@ -434,7 +444,7 @@ func _handle_walls() -> void:
 		var want := track.yaw_at(s)
 		if absf(angle_difference(yaw, want)) < 1.8:
 			yaw = lerp_angle(yaw, want, clampf(0.04 + into * 0.01, 0.0, 0.2))
-		if into > 1.5:
+		if into > 0.6:
 			impacted.emit(into, contact)
 
 func _update_gearbox(dt: float) -> void:
@@ -462,4 +472,5 @@ func update_visuals(delta: float, led_on: bool, near: bool) -> void:
 	if visual == null:
 		return
 	visual.update_visual(delta, vx + _u_rear * 0.5, steer, drs_open, led_on)
-	fx.update_fx(speed(), wetness, on_kerb, lockup or wheelspin, near)
+	var smoking := near and damage_mode >= DamageModel.Mode.STANDARD and damage.zones[DamageModel.Zone.ENGINE] < 0.6
+	fx.update_fx(speed(), wetness, on_kerb, lockup or wheelspin, near, smoking)

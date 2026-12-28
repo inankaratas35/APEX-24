@@ -47,17 +47,30 @@ static func _build() -> void:
 	for i in range(-3, 4):
 		MeshUtil.box(carbon, Vector3(i * 0.16, 0.16, 2.02), Vector3(0.015, 0.17, 0.52), Basis(Vector3.RIGHT, -0.22))
 
-	# Multi-element front wing with endplates.
+	# Multi-element front wing: each half is its own mesh so it can bend and break off.
+	var breakable := {}
 	for side in [-1.0, 1.0]:
-		MeshUtil.box(carbon, Vector3(side * 0.52, 0.125, -2.82), Vector3(0.90, 0.022, 0.34), Basis(Vector3.UP, side * 0.07))
-		MeshUtil.box(paint, Vector3(side * 0.57, 0.19, -2.66), Vector3(0.80, 0.02, 0.24), Basis(Vector3.RIGHT, -0.20))
-		MeshUtil.box(paint, Vector3(side * 0.62, 0.26, -2.54), Vector3(0.70, 0.018, 0.17), Basis(Vector3.RIGHT, -0.38))
-		MeshUtil.box(paint, Vector3(side * 0.98, 0.22, -2.70), Vector3(0.028, 0.25, 0.56))
+		var elements_paint := MeshUtil.begin()
+		var elements_carbon := MeshUtil.begin()
+		var plate := MeshUtil.begin()
+		MeshUtil.box(elements_carbon, Vector3(side * 0.52, 0.125, -2.82), Vector3(0.90, 0.022, 0.34), Basis(Vector3.UP, side * 0.07))
+		MeshUtil.box(elements_paint, Vector3(side * 0.57, 0.19, -2.66), Vector3(0.80, 0.02, 0.24), Basis(Vector3.RIGHT, -0.20))
+		MeshUtil.box(elements_paint, Vector3(side * 0.62, 0.26, -2.54), Vector3(0.70, 0.018, 0.17), Basis(Vector3.RIGHT, -0.38))
+		MeshUtil.box(plate, Vector3(side * 0.98, 0.22, -2.70), Vector3(0.028, 0.25, 0.56))
+		# The stubs of the wing pillars stay on the nose when the wing is gone.
 		MeshUtil.tube(carbon, [Vector3(side * 0.07, 0.25, -2.62), Vector3(side * 0.09, 0.13, -2.80)], 0.018)
-		# Rear wing endplates.
-		MeshUtil.box(paint, Vector3(side * 0.53, 0.72, 2.26), Vector3(0.028, 0.56, 0.52))
+		var key := "fw_l" if side < 0.0 else "fw_r"
+		breakable[key + "_paint"] = MeshUtil.commit(elements_paint)
+		breakable[key + "_carbon"] = MeshUtil.commit(elements_carbon)
+		breakable[key + "_plate"] = MeshUtil.commit(plate)
 		MeshUtil.box(carbon, Vector3(side * 0.53, 0.36, 2.20), Vector3(0.024, 0.20, 0.22))
-	MeshUtil.box(carbon, Vector3(0, 0.84, 2.22), Vector3(1.04, 0.04, 0.34), Basis(Vector3.RIGHT, -0.18))
+	var rw_paint := MeshUtil.begin()
+	var rw_carbon := MeshUtil.begin()
+	for side in [-1.0, 1.0]:
+		MeshUtil.box(rw_paint, Vector3(side * 0.53, 0.72, 2.26), Vector3(0.028, 0.56, 0.52))
+	MeshUtil.box(rw_carbon, Vector3(0, 0.84, 2.22), Vector3(1.04, 0.04, 0.34), Basis(Vector3.RIGHT, -0.18))
+	breakable["rw_paint"] = MeshUtil.commit(rw_paint)
+	breakable["rw_carbon"] = MeshUtil.commit(rw_carbon)
 	MeshUtil.box(carbon, Vector3(0, 0.47, 2.18), Vector3(1.02, 0.025, 0.18), Basis(Vector3.RIGHT, -0.2))
 	MeshUtil.box(carbon, Vector3(0, 0.62, 2.12), Vector3(0.05, 0.44, 0.16))
 
@@ -113,3 +126,4 @@ static func _build() -> void:
 		"led": MeshUtil.commit(led),
 	}
 	_cache.merge(fronts)
+	_cache.merge(breakable)

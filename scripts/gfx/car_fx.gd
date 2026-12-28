@@ -5,6 +5,7 @@ extends Node3D
 var spray: GPUParticles3D
 var sparks: GPUParticles3D
 var smoke: GPUParticles3D
+var engine_smoke: GPUParticles3D
 
 func _ready() -> void:
 	spray = ParticleFactory.spray(int(Settings.gfx["spray"]))
@@ -16,9 +17,14 @@ func _ready() -> void:
 	smoke = ParticleFactory.smoke()
 	smoke.position = Vector3(0, 0.12, -1.8)
 	add_child(smoke)
+	engine_smoke = ParticleFactory.smoke()
+	engine_smoke.position = Vector3(0, 0.7, 1.7)
+	engine_smoke.lifetime = 1.8
+	add_child(engine_smoke)
 
 ## near is false for cars too far away to be worth simulating.
-func update_fx(speed: float, wetness: float, on_kerb: bool, lockup: bool, near: bool) -> void:
+func update_fx(speed: float, wetness: float, on_kerb: bool, lockup: bool, near: bool, engine_damaged: bool = false) -> void:
+	engine_smoke.emitting = engine_damaged
 	var spraying := near and wetness > 0.15 and speed > 8.0
 	spray.emitting = spraying
 	if spraying:

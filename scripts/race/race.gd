@@ -15,6 +15,8 @@ var rig: CameraRig
 var audio: RaceAudio
 var driver_input: DriverInput
 var weather_fx: WeatherFx
+var debris: DebrisPool
+var damage_mode: int = DamageModel.Mode.STANDARD
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
 var authority := true
@@ -53,6 +55,11 @@ func _ready() -> void:
 	env.setup(config["weather"], data.get("sunset", false))
 	track.compute_speed_profile(1.0)
 
+	damage_mode = int(config.get("damage", DamageModel.Mode.STANDARD))
+	if visuals:
+		debris = DebrisPool.new()
+		add_child(debris)
+
 	for i in GameState.grid.size():
 		var entry: Dictionary = GameState.grid[i]
 		var car := FormulaCarController.new()
@@ -62,6 +69,9 @@ func _ready() -> void:
 		car.idx = track.index_at(slot["s"])
 		car.place(slot["pos"], slot["yaw"])
 		car.wetness = env.wetness
+		car.damage_mode = damage_mode
+		car.impacted.connect(_on_wall_impact.bind(car))
+		car.damage.changed.connect(_on_damage.bind(car))
 		cars.append(car)
 		peers.append(int(entry["peer"]))
 		ais.append(AIDriverController.new(car, config["difficulty"]) if authority and int(entry["peer"]) == 0 else null)
@@ -84,7 +94,6 @@ func _ready() -> void:
 	audio = RaceAudio.new()
 	add_child(audio)
 	cars[local_index].shifted.connect(audio.shift)
-	cars[local_index].impacted.connect(func(hit: float, _local: Vector2) -> void: audio.impact(hit))
 	weather_fx = WeatherFx.new()
 	add_child(weather_fx)
 	hud = HUD.new()
@@ -102,6 +111,30 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	AudioBank.set_cockpit(false)
+
+func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> void:
+	if car == local_car() and audio != null:
+		audio.impact(hit)
+	if debris != null:
+		var dir := car.side() * local.x + car.forward() * local.y
+		debris.spark(car.position + dir * 1.2 + Vector3.UP * 0.3, car.yaw)
+	if authority:
+		car.damage.impact(hit, local, damage_mode, false)
+
+## Two cars touched; `n` points from the first to the second.
+func _on_car_contact(a: FormulaCarController, b: FormulaCarController, n: Vector3, closing: float) -> void:
+	var me := local_car()
+	if (a == me or b == me) and audio != null:
+		audio.impact(closing)
+	if debris != null and closing > 3.0:
+		debris.spark((a.position + b.position) * 0.5 + Vector3.UP * 0.4, a.yaw)
+	if authority:
+		a.damage.impact(closing, Vector2(n.dot(a.side()), n.dot(a.forward())), damage_mode, true)
+		b.damage.impact(closing, Vector2(-n.dot(b.side()), -n.dot(b.forward())), damage_mode, true)
+
+func _on_damage(lost: float, car: FormulaCarController) -> void:
+	if debris != null and lost > 0.05:
+		debris.shatter(car.position + car.forward() * 1.8, car.velocity(), clampi(int(lost * 30.0), 3, 30))
 
 func local_car() -> FormulaCarController:
 	return cars[local_index]
@@ -266,6 +299,8 @@ func _collide(active: Array, both: bool) -> void:
 						b.position += n * overlap * 0.5
 					else:
 						a.position -= n * overlap
+					if closing > 1.5:
+						_on_car_contact(a, b, n, closing)
 					if closing > 0.0:
 						a.set_velocity(a.velocity() - n * closing * 0.6)
 						if both:
@@ -297,6 +332,7 @@ func _on_snapshot(data: PackedByteArray) -> void:
 	for i in n:
 		var state := SnapshotBuffer.read_car(packet)
 		state["t"] = time
+		cars[i].damage.from_bytes(state["damage"])
 		if director.state != "grid" and director.state != "lights":
 			director.info[i]["completed"] = state["completed"]
 		if i == local_index:

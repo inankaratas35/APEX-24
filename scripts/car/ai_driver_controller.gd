@@ -43,13 +43,15 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		if gap < -6.0 or gap > 32.0:
 			continue
 		var side: float = other.lateral - car.lateral
+		# Never arrive faster than the car directly ahead can be slowed to.
+		if gap > 0.0 and absf(side) < 2.1:
+			var room := maxf(gap - 6.5, 0.0)
+			follow_speed = minf(follow_speed, sqrt(other.speed() * other.speed() + 2.0 * 11.0 * room) - (2.0 if gap < 6.5 else 0.0))
 		if gap > 4.0:
 			# Closing on the car ahead: move to the freer side.
 			if absf(other.lateral - (line_d + _offset)) < 2.4 and other.speed() < v + 6.0:
 				var pass_d: float = other.lateral - 2.9 if other.lateral > 0.0 else other.lateral + 2.9
 				desired = clampf(pass_d, -limit, limit) - line_d
-				if gap < 9.0 and absf(side) < 1.9:
-					follow_speed = minf(follow_speed, other.speed() * 0.985)
 		elif absf(side) < 2.8:
 			desired = clampf(car.lateral - signf(side + 0.001) * 1.6, -limit, limit) - line_d
 

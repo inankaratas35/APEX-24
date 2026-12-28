@@ -18,7 +18,8 @@ static func build(v: VBoxContainer, setter: Callable, editable: bool) -> void:
 	var difficulty := UiKit.option([Loc.t("easy"), Loc.t("medium"), Loc.t("hard")], config["difficulty"], func(i: int) -> void: setter.call("difficulty", i))
 	var equal := UiKit.toggle(config["equal"], func(on: bool) -> void: setter.call("equal", on))
 	var fill := UiKit.toggle(config["ai_fill"], func(on: bool) -> void: setter.call("ai_fill", on))
-	for control in [track, laps, sky, difficulty]:
+	var damage := UiKit.option([Loc.t("off"), Loc.t("damage_visual"), Loc.t("damage_standard"), Loc.t("damage_realistic")], int(config.get("damage", 2)), func(i: int) -> void: setter.call("damage", i))
+	for control in [track, laps, sky, difficulty, damage]:
 		control.disabled = not editable
 	for control in [equal, fill]:
 		control.disabled = not editable
@@ -28,3 +29,4 @@ static func build(v: VBoxContainer, setter: Callable, editable: bool) -> void:
 	v.add_child(UiKit.row(Loc.t("ai_difficulty"), difficulty, 230))
 	v.add_child(UiKit.row(Loc.t("equal_perf"), equal, 230))
 	v.add_child(UiKit.row(Loc.t("ai_fill"), fill, 230))
+	v.add_child(UiKit.row(Loc.t("damage_system"), damage, 230))

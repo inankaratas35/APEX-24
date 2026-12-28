@@ -7,6 +7,7 @@ uniform vec3 primary : source_color = vec3(0.7, 0.05, 0.05);
 uniform vec3 secondary : source_color = vec3(1.0, 0.8, 0.0);
 uniform vec3 accent : source_color = vec3(1.0);
 uniform float style = 0.0;
+uniform float scratch = 0.0;
 
 varying vec3 obj_pos;
 
@@ -35,4 +36,13 @@ void fragment() {
 	ROUGHNESS = mix(0.28, 0.12, apex_wetness);
 	CLEARCOAT = 1.0;
 	CLEARCOAT_ROUGHNESS = mix(0.08, 0.02, apex_wetness);
+	if (scratch > 0.01) {
+		// Long thin gouges down to the carbon, denser with damage.
+		float lane = floor(obj_pos.y * 70.0 + obj_pos.x * 23.0);
+		float run = floor(obj_pos.z * 6.0 + fract(sin(lane) * 91.7) * 8.0);
+		float mark = step(1.0 - 0.28 * scratch, fract(sin(lane * 12.99 + run * 78.23) * 43758.5453)) * step(0.35, abs(obj_pos.x) + max(-obj_pos.z - 2.0, 0.0));
+		ALBEDO = mix(ALBEDO, vec3(0.09, 0.09, 0.10), mark);
+		ROUGHNESS = mix(ROUGHNESS, 0.6, mark);
+		CLEARCOAT = 1.0 - mark;
+	}
 }
