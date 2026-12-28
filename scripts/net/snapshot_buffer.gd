@@ -52,6 +52,10 @@ static func write_car(buffer: StreamPeerBuffer, car: FormulaCarController, compl
 	buffer.put_u8(flags)
 	buffer.put_8(clampi(completed, -1, 120))
 	buffer.put_data(car.damage.to_bytes())
+	buffer.put_u8(car.tyres.compound)
+	buffer.put_u8(int(clampf(car.tyres.wear, 0.0, 1.0) * 255.0))
+	buffer.put_u8(car.pit_state)
+	buffer.put_u8(int(clampf(car.pit_timer, 0.0, 25.0) * 10.0))
 
 static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	var x := buffer.get_float()
@@ -63,4 +67,8 @@ static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	state["flags"] = buffer.get_u8()
 	state["completed"] = buffer.get_8()
 	state["damage"] = (buffer.get_data(DamageModel.COUNT)[1] as PackedByteArray)
+	state["compound"] = buffer.get_u8()
+	state["wear"] = buffer.get_u8() / 255.0
+	state["pit"] = buffer.get_u8()
+	state["pit_timer"] = buffer.get_u8() / 10.0
 	return state

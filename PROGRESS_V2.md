@@ -20,10 +20,12 @@ numpy/scipy/pyyaml in `<scratchpad>/venv/`. Commit after each phase: `feat(v2-ph
 - [x] scripts/car/damage_model.gd (7 zones, 4 modes, impacts, mechanical effects, byte encoding)
 - [x] breakable wing meshes, scratches, debris_pool.gd, sparks, engine smoke, damage_widget.gd, lobby/setup option, snapshots
 - [x] tools/damage_test.tscn passes; AI follow-distance fix (cars needing repair per 2 laps ~3/24), commit
-## Phase 4 — Pit stops & tyres
-- [ ] drivable pit lane on 10 tracks, limiter, boxes, crew animation + sfx
-- [ ] 5 compounds wear/temp, sidewall colours, HUD icon, BOX BOX MFD, AI strategy, net sync
-- [ ] test, commit
+## Phase 4 — Pit stops and tyres
+- [x] drivable pit lane on all 10 tracks (track_generator, road_builder), scenery kept out
+- [x] tyre_set.gd (S/M/H/I/W, wear, temperature, weather grip), per-instance sidewall colours
+- [x] pit_system.gd (limiter, lane assist, box capture, service, release), pit_crew.gd, sounds
+- [x] pit_panel.gd (BOX BOX banner, MFD), tyre_widget.gd, settings, AI strategy, snapshots
+- [x] tools/pit_test.tscn: 20/20 cycles (AI + keyboard driver on 10 tracks), commit
 ## Phase 5 — Ghost system
 - [ ] pileup zone detector, hazard ghosting, start ghost option, visuals, safe re-solidify, net sync
 - [ ] test, commit

@@ -8,6 +8,17 @@ const STEP := 3.0
 const KERB := 1.2
 const CHECKPOINTS := 16
 const HASH_CELL := 24.0
+# Pit lane, in metres of arc from its entry and of offset beyond the road edge.
+const PIT_BEFORE_LINE := 175.0
+const PIT_LENGTH := 250.0
+const PIT_TAPER := 36.0
+const PIT_WALL_OFFSET := 1.1
+const PIT_DRIVE_OFFSET := 3.9
+const PIT_BOX_OFFSET := 6.6
+const PIT_OUTER_OFFSET := 9.2
+const PIT_FIRST_BOX := 76.0
+const PIT_BOX_SPACING := 11.0
+const PIT_SPEED := 22.2          # 80 km/h
 
 var data: Dictionary = {}
 var path: Path3D
@@ -30,6 +41,9 @@ var tunnel_range: Array = []
 var floodlit := false
 var bounds := AABB()
 var start_lamps: Array[StandardMaterial3D] = []
+var pit_side := -1.0             # -1 left of the racing direction, +1 right
+var pit_start := 0.0             # arc length where the entry begins
+var pit_box_materials: Array[StandardMaterial3D] = []
 var _hash: Dictionary = {}
 
 func build(track_index: int, visuals: bool = true) -> void:
@@ -39,6 +53,7 @@ func build(track_index: int, visuals: bool = true) -> void:
 	_compute_frames()
 	_build_hash()
 	_compute_walls()
+	_build_pit_geometry()
 	_compute_racing_line()
 	compute_speed_profile(1.0)
 	_find_drs_zones()
@@ -260,13 +275,101 @@ func surface_height(p: Vector3, i: int) -> float:
 	var across := clampf(rel.dot(right[i]), -half_width - 2.0, half_width + 2.0)
 	return pos[i].y + along * tangent[i].y + across * tan(bank[i])
 
-## True when the position is on the pit lane side of the pit wall.
-func in_pit_lane(_s: float, _lateral: float) -> bool:
+## Picks the side of the start straight with room for the lane and opens the barrier there.
+func _build_pit_geometry() -> void:
+	pit_start = fposmod(length - PIT_BEFORE_LINE, length)
+	pit_side = -1.0 if _pit_blocked(-1.0) <= _pit_blocked(1.0) else 1.0
+	var walls := wall_left if pit_side < 0.0 else wall_right
+	var u := 0.0
+	while u <= PIT_LENGTH:
+		var i := index_at(pit_start + u)
+		# The barrier falls away quickly at the entry so late turn-ins have room.
+		var open := clampf(minf(u / 12.0, (PIT_LENGTH - u) / PIT_TAPER), 0.0, 1.0)
+		walls[i] = lerpf(walls[i], maxf(walls[i], half_width + PIT_OUTER_OFFSET), smoothstep(0.0, 1.0, open))
+		if u > PIT_TAPER * 0.7 and u < PIT_LENGTH - PIT_TAPER * 0.7:
+			walls[i] = half_width + PIT_OUTER_OFFSET
+		u += step * 0.5
+	# A little more run-off on the approach, where cars brake and turn in.
+	u = -80.0
+	while u < 8.0:
+		var i := index_at(pit_start + u)
+		var wide := half_width + 4.5 * clampf((u + 80.0) / 40.0, 0.0, 1.0)
+		var probe := pos[i] + right[i] * pit_side * (wide + 0.5)
+		if wide > walls[i] and clearance(probe, half_width + 6.0) > half_width + 1.5:
+			walls[i] = wide
+		u += step * 0.5
+	if pit_side < 0.0:
+		wall_left = walls
+	else:
+		wall_right = walls
+
+## Number of places where the lane would run into another part of the circuit.
+func _pit_blocked(side: float) -> int:
+	var blocked := 0
+	var u := 0.0
+	while u <= PIT_LENGTH:
+		var i := index_at(pit_start + u)
+		var probe := pos[i] + right[i] * side * (half_width + PIT_OUTER_OFFSET + 1.0)
+		for j in samples_near(probe, half_width + 4.0):
+			if arc_distance(i, j) > 90.0 and absf(pos[j].y - pos[i].y) < 5.0 \
+					and Vector2(probe.x - pos[j].x, probe.z - pos[j].z).length() < half_width + 2.0:
+				blocked += 1
+				break
+		if curvature[i] * side < 0.0 and absf(curvature[i]) > 1.0 / (half_width + PIT_OUTER_OFFSET + 8.0):
+			blocked += 1
+		u += 6.0
+	return blocked
+
+## Metres past the pit entry, 0..length.
+func pit_u(s: float) -> float:
+	return fposmod(s - pit_start, length)
+
+func pit_s(u: float) -> float:
+	return fposmod(pit_start + u, length)
+
+## Lateral offset of a point `offset` metres beyond the road edge on the pit side.
+func pit_lateral(offset: float) -> float:
+	return pit_side * (half_width + offset)
+
+func pit_box_u(team_index: int) -> float:
+	return PIT_FIRST_BOX + team_index * PIT_BOX_SPACING
+
+func pit_wall_range(u: float) -> bool:
+	return u > PIT_TAPER and u < PIT_LENGTH - PIT_TAPER
+
+## True when the position is on the pit lane side of the pit wall (or its tapers).
+func in_pit_lane(s: float, lat: float) -> bool:
+	var u := pit_u(s)
+	if u > PIT_LENGTH:
+		return false
+	return lat * pit_side > half_width + (PIT_WALL_OFFSET if pit_wall_range(u) else 0.6)
+
+## True close enough to the lane that scenery and posts must stay away.
+func near_pit(p: Vector3, margin: float) -> bool:
+	for i in samples_near(p, half_width + PIT_OUTER_OFFSET + margin):
+		if pit_u(i * step) > PIT_LENGTH:
+			continue
+		var rel := p - pos[i]
+		var across := rel.dot(right[i]) * pit_side
+		if absf(rel.dot(tangent[i])) < step + margin and across > half_width and across < half_width + PIT_OUTER_OFFSET + margin:
+			return true
 	return false
 
 ## x = left-most and y = right-most lateral offset a car centre may reach at sample i.
-func lateral_limits(i: int, _current: float) -> Vector2:
-	return Vector2(-(wall_left[i] - 0.95), wall_right[i] - 0.95)
+## `current` is where the car was, which decides the side of the pit wall it is on.
+func lateral_limits(i: int, current: float) -> Vector2:
+	var limits := Vector2(-(wall_left[i] - 0.95), wall_right[i] - 0.95)
+	if pit_wall_range(pit_u(i * step)):
+		var wall := half_width + PIT_WALL_OFFSET
+		# Biased towards the lane: a car clipping the end of the wall is guided in, not out.
+		var in_lane := current * pit_side > wall - 0.7
+		var edge := wall + 0.95 if in_lane else wall - 0.95
+		# The wall replaces the near limit (lane side) or the far limit (track side).
+		if in_lane == (pit_side < 0.0):
+			limits.y = edge * pit_side
+		else:
+			limits.x = edge * pit_side
+	return limits
 
 ## Point on the road at arc length s with lateral offset d.
 func point_at(s: float, d: float = 0.0) -> Vector3:

@@ -280,7 +280,7 @@ func _build_vegetation() -> void:
 			var x := area.position.x + _rng.randf() * area.size.x
 			var z := area.position.z + _rng.randf() * area.size.z
 			var need: float = edge + entry[2]
-			if t.clearance(Vector3(x, 0, z), need) < need:
+			if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 9.0):
 				continue
 			if biome == "coast" and z < t.bounds.position.z - 40.0:
 				continue
@@ -315,7 +315,7 @@ func _build_grandstands() -> void:
 			var s: float = frac * t.length + offset
 			var i := t.index_at(s)
 			var at := t.point_at(s, t.wall_right[i] + 4.0)
-			if t.clearance(at + t.right[i] * 4.0, t.half_width + 9.0) < t.half_width + 7.0:
+			if t.clearance(at + t.right[i] * 4.0, t.half_width + 9.0) < t.half_width + 7.0 or t.near_pit(at, 12.0):
 				continue
 			# Local +X climbs away from the track.
 			var basis := Basis(Vector3.UP, t.yaw_at(s))
@@ -370,7 +370,7 @@ func _build_fences_and_poles() -> void:
 		at.y = t.pos[i].y
 		var yaw := t.yaw_at(s) + (0.0 if side > 0.0 else PI)
 		var tr := Transform3D(Basis(Vector3.UP, yaw), at)
-		if not t.in_tunnel(s) and t.clearance(at, t.half_width + 2.0) > t.half_width + 0.5:
+		if not t.in_tunnel(s) and not t.near_pit(at, 1.5) and t.clearance(at, t.half_width + 2.0) > t.half_width + 0.5:
 			poles.append(tr)
 			lamps.append(tr * Transform3D(Basis.IDENTITY, Vector3(-1.5, 11.85, 0)))
 			if night_track:
@@ -448,7 +448,7 @@ func _buildings(count_wanted: int, footprint: Vector2, heights: Vector2, palette
 		var w := _rng.randf_range(footprint.x, footprint.y)
 		var h := _rng.randf_range(heights.x, heights.y)
 		var need := t.half_width + 6.0 + w
-		if t.clearance(Vector3(x, 0, z), need) < need or (neon == 0.0 and z < t.bounds.position.z - 30.0):
+		if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 9.0 + w) or (neon == 0.0 and z < t.bounds.position.z - 30.0):
 			continue
 		var gy := ground_height(x, z)
 		walls.append(Transform3D(Basis().scaled(Vector3(w, h, w)), Vector3(x, gy + h * 0.5, z)))
@@ -510,7 +510,7 @@ func _build_bridge_supports() -> void:
 			for j in t.samples_near(foot, t.half_width + 3.0):
 				if p.y - t.pos[j].y > 3.0 and Vector2(foot.x - t.pos[j].x, foot.z - t.pos[j].z).length() < t.half_width + 2.0:
 					blocked = true
-		if blocked:
+		if blocked or t.pit_u(i * t.step) < TrackGenerator.PIT_LENGTH:
 			continue
 		for side in [-1.0, 1.0]:
 			var at: Vector3 = p + t.right[i] * side * (t.half_width + 0.5)

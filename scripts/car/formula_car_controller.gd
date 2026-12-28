@@ -24,7 +24,7 @@ const CLA := 3.6
 const AERO_FRONT := 0.45
 const MU := 1.72
 const REAR_GRIP := 1.09
-const WET_GRIP := 0.76
+const WET_GRIP := 0.76          # typical wet-road factor, used to narrow steering lock
 const GEAR_TOP := [25.0, 36.0, 47.0, 57.0, 67.0, 77.0, 87.0, 103.0]   # m/s
 const WHEELS := [Vector2(-0.82, -1.80), Vector2(0.82, -1.80), Vector2(-0.82, 1.66), Vector2(0.82, 1.66)]
 const IDLE_RPM := 4000.0
@@ -45,6 +45,22 @@ var driver_index := 0
 var perf := 1.0
 var damage := DamageModel.new()
 var damage_mode: int = DamageModel.Mode.STANDARD
+var tyres := TireSet.new()
+
+# Pit stop choices and state.
+var pit_request := false
+var pit_cancel := false      # asked to drive through while already in the lane
+var next_compound: int = TireSet.Compound.MEDIUM
+var repair_selected := true
+var manual_limiter := false
+var pit_auto_limiter := true
+var pit_assist := true
+var pit_computer := false    # driven by the AI: the pit entry assist may take it from anywhere
+var pit_state := 0           # PitSystem.State
+var pit_timer := 0.0
+var pit_stops := 0
+var laps_left := 99
+var ghost_timer := 0.0       # seconds of grace without car-to-car contact
 
 # Inputs.
 var throttle := 0.0
@@ -222,6 +238,8 @@ func step(dt: float) -> void:
 	_shift_cut = maxf(_shift_cut - dt, 0.0)
 	_body_motion(dt)
 	_handle_walls()
+	var abuse := clampf((absf(slip_angle_rear) - 0.07) * 7.0 + maxf(absf(slip_ratio_rear) - 0.06, 0.0) * 3.0 + (0.5 if lockup else 0.0), 0.0, 1.0)
+	tyres.update(dt, speed(), wetness, abuse)
 	s = track.progress_of(position, idx)
 	_update_gearbox(dt)
 	_apply_transform()
@@ -239,7 +257,7 @@ func _substep(dt: float) -> void:
 	var load_f := maxf(static_f + downforce * AERO_FRONT * downforce_front - transfer, static_f * 0.35)
 	var load_r := maxf(static_r + downforce * (1.0 - AERO_FRONT) * downforce_rear + transfer, static_r * 0.55)
 
-	var mu := MU * perf * lerpf(1.0, WET_GRIP, wetness)
+	var mu := MU * perf * tyres.grip(wetness)
 	if off_track:
 		mu *= 0.62
 	elif on_kerb:
@@ -276,7 +294,7 @@ func _substep(dt: float) -> void:
 		drive = -3500.0 if vx > -8.0 else 0.0
 	if speed_limit > 0.0 and vx > speed_limit - 0.6:
 		drive *= clampf((speed_limit - vx) / 0.6, 0.0, 1.0)
-		pedal = maxf(pedal, clampf((vx - speed_limit - 0.2) * 0.12, 0.0, 0.7))
+		pedal = maxf(pedal, clampf((vx - speed_limit - 0.2) * 0.25, 0.0, 0.75))
 
 	# Traction control limits torque to what the rear tyres can take on top of cornering.
 	if traction != Traction.OFF and drive > 0.0:
@@ -416,9 +434,10 @@ func _body_motion(dt: float) -> void:
 	position.y = _heave
 
 func _handle_walls() -> void:
+	var before := lateral
 	idx = track.nearest_index(position, idx)
 	lateral = track.lateral(position, idx)
-	var limits := track.lateral_limits(idx, lateral)
+	var limits := track.lateral_limits(idx, before)
 	var push := 0.0
 	if lateral > limits.y:
 		push = lateral - limits.y
@@ -471,6 +490,7 @@ func _apply_transform() -> void:
 func update_visuals(delta: float, led_on: bool, near: bool) -> void:
 	if visual == null:
 		return
+	visual.set_compound(tyres.compound)
 	visual.update_visual(delta, vx + _u_rear * 0.5, steer, drs_open, led_on)
 	var smoking := near and damage_mode >= DamageModel.Mode.STANDARD and damage.zones[DamageModel.Zone.ENGINE] < 0.6
 	fx.update_fx(speed(), wetness, on_kerb, lockup or wheelspin, near, smoking)

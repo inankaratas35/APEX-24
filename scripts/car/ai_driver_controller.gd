@@ -10,12 +10,31 @@ var _offset := 0.0
 var _stuck := 0.0
 var _reaction := 0.25
 var _go_time := 0.0
+var _think := 0.0
+var _dry_choice: int = TireSet.Compound.MEDIUM
 
 func _init(target: FormulaCarController, difficulty: int) -> void:
 	car = target
 	var skill := float(RosterData.driver(car.driver_index)["skill"])
 	pace = PACE[clampi(difficulty, 0, 2)] * (1.0 - (1.0 - skill) * 0.8)
+	car.pit_computer = true
 	_reaction = 0.12 + fposmod(car.driver_index * 0.137, 0.3)
+	_dry_choice = [TireSet.Compound.SOFT, TireSet.Compound.MEDIUM, TireSet.Compound.MEDIUM, TireSet.Compound.HARD][car.driver_index % 4]
+	# Spread the strategy checks so all cars do not think on the same frame.
+	_think = fposmod(car.driver_index * 0.017, 0.1)
+
+func dry_choice() -> int:
+	return _dry_choice
+
+## Pit when the tyres are finished, the car is broken or the weather has turned.
+func _strategy() -> void:
+	var wet := car.wetness
+	var wrong := (TireSet.is_slick(car.tyres.compound) and wet > 0.45) or (not TireSet.is_slick(car.tyres.compound) and wet < 0.16)
+	var worn := car.tyres.wear > TireSet.CRITICAL_WEAR
+	var want := car.damage_mode >= DamageModel.Mode.STANDARD and car.damage.needs_repair()
+	want = want or ((worn or wrong) and car.laps_left > 1)
+	car.pit_request = want
+	car.next_compound = TireSet.suited(wet, _dry_choice)
 
 func update(cars: Array, dt: float, racing: bool) -> void:
 	var track := car.track
@@ -28,6 +47,14 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	_go_time += dt
 	if _go_time < _reaction:
 		return
+	if car.pit_state != PitSystem.State.NONE:
+		# The pit system is driving.
+		_stuck = 0.0
+		return
+	_think -= dt
+	if _think <= 0.0:
+		_think = 0.1
+		_strategy()
 	var v := car.speed()
 	var look := 8.0 + v * 0.30
 	var ahead_i := track.index_at(car.s + look)
@@ -57,6 +84,17 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 
 	_offset = move_toward(_offset, desired, dt * 4.5)
 	var target_d := clampf(line_d + _offset, -limit, limit)
+	var pit_distance := -1.0
+	if car.pit_request:
+		var before := fposmod(track.pit_start - car.s, track.length)
+		var u := track.pit_u(car.s)
+		if u < TrackGenerator.PIT_TAPER:
+			pit_distance = TrackGenerator.PIT_TAPER - u
+			target_d = track.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET)
+			look = minf(look, 18.0)
+		elif before < 260.0:
+			pit_distance = before + TrackGenerator.PIT_TAPER
+			# Stay on the racing line until late: hugging the pit side through a corner runs wide.
 	var target := track.point_at(car.s + look, target_d)
 	var to := target - car.position
 	var angle := atan2(to.dot(car.side()), to.dot(car.forward()))
@@ -64,10 +102,15 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	var delta := atan(2.0 * 3.5 * sin(angle) / distance)
 	car.steer_input = clampf(delta / FormulaCarController.max_steer_at(car.vx, car.wetness) * 1.05, -1.0, 1.0)
 
-	var wet_factor := lerpf(1.0, 0.80, car.wetness)
-	var want := track.line_speed[track.index_at(car.s + 3.0 + v * 0.16)] * pace * wet_factor * (0.5 + 0.5 * car.perf)
+	# Corner speed scales with the square root of the grip the fitted tyres offer.
+	var wet_factor := minf(sqrt(car.tyres.grip(car.wetness)) * lerpf(1.0, 0.96, car.wetness), 1.0)
+	# A hurt car corners slower.
+	wet_factor *= sqrt(car.grip_front * lerpf(1.0, minf(car.downforce_front, car.downforce_rear), 0.6))
+	var want := track.line_speed[track.index_at(car.s + 3.0 + v * 0.16 / maxf(wet_factor * wet_factor, 0.5))] * pace * wet_factor * (0.5 + 0.5 * car.perf)
 	want = minf(want, follow_speed)
-	if absf(car.lateral) > track.half_width:
+	if pit_distance >= 0.0:
+		want = minf(want, sqrt(TrackGenerator.PIT_SPEED * TrackGenerator.PIT_SPEED + 2.0 * 8.0 * pit_distance))
+	if absf(car.lateral) > track.half_width and pit_distance < 0.0:
 		want = minf(want, 32.0)
 	if absf(angle) > 0.7:
 		want = minf(want, 16.0)

@@ -21,6 +21,8 @@ var _plate_left: MeshInstance3D
 var _plate_right: MeshInstance3D
 var _rear_wing: Node3D
 var _paint: ShaderMaterial
+var _tyres: Array[MeshInstance3D] = []
+var _compound := -1
 var _led_material: ShaderMaterial
 var _flap_angle := 0.0
 var _spin := 0.0
@@ -67,6 +69,8 @@ func setup(index: int) -> void:
 		c.queue_free()
 	_wheels.clear()
 	_steer_pivots.clear()
+	_tyres.clear()
+	_compound = -1
 	var data := RosterData.driver(index)
 	var team := RosterData.team_of(index)
 	var meshes := CarMeshBuilder.meshes()
@@ -116,12 +120,13 @@ func setup(index: int) -> void:
 		pivot.add_child(mirror)
 		var spin := Node3D.new()
 		mirror.add_child(spin)
-		_part(meshes[kind + "_tyre"], shared["tyre"], spin)
+		_tyres.append(_part(meshes[kind + "_tyre"], shared["tyre"], spin))
 		_part(meshes[kind + "_rim"], shared["rim"], spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_wheels.append(spin)
 		if front:
 			_steer_pivots.append(pivot)
 
+	set_compound(TireSet.Compound.MEDIUM)
 	_build_helmet(data, shared)
 	_build_decals(data, team)
 
@@ -197,6 +202,15 @@ func _build_decals(data: Dictionary, team: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024)
 		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030)
+
+## Sidewall colour and tread, as per-instance uniforms so all cars share one material.
+func set_compound(compound: int) -> void:
+	if compound == _compound:
+		return
+	_compound = compound
+	for tyre in _tyres:
+		tyre.set_instance_shader_parameter("compound_color", TireSet.COLORS[compound])
+		tyre.set_instance_shader_parameter("treaded", 0.0 if TireSet.is_slick(compound) else 1.0)
 
 ## A pivot with a counter-offset child, so parts hinge at `pivot` while their meshes keep
 ## car coordinates (the livery shader depends on them).

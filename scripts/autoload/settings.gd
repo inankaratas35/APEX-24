@@ -27,6 +27,8 @@ var traction := 2            # 0 off, 1 medium, 2 full
 var stability := true
 var abs_on := true
 var vibration := true
+var pit_limiter_auto := true
+var pit_assist := true
 
 func _ready() -> void:
 	_setup_input()
@@ -54,6 +56,8 @@ func load_settings() -> void:
 	stability = bool(c.get_value("assists", "stability", stability))
 	abs_on = bool(c.get_value("assists", "abs", abs_on))
 	vibration = bool(c.get_value("assists", "vibration", vibration))
+	pit_limiter_auto = bool(c.get_value("assists", "pit_limiter", pit_limiter_auto))
+	pit_assist = bool(c.get_value("assists", "pit_assist", pit_assist))
 	driver_index = clampi(int(c.get_value("game", "driver", driver_index)), 0, 23)
 	var lang := String(c.get_value("game", "lang", "tr"))
 	(func() -> void:
@@ -77,6 +81,8 @@ func save_settings() -> void:
 	c.set_value("assists", "stability", stability)
 	c.set_value("assists", "abs", abs_on)
 	c.set_value("assists", "vibration", vibration)
+	c.set_value("assists", "pit_limiter", pit_limiter_auto)
+	c.set_value("assists", "pit_assist", pit_assist)
 	c.save(PATH)
 
 func set_preset(index: int) -> void:

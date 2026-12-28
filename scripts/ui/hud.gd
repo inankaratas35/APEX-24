@@ -14,6 +14,8 @@ var _tower: PanelContainer
 var _tower_rows: Array[Label] = []
 var _map: Minimap
 var _damage: DamageWidget
+var _tyre: TyreWidget
+var _pit: PitPanel
 var _lights: HBoxContainer
 var _lamps: Array[Panel] = []
 var _banner: Label
@@ -68,6 +70,9 @@ func setup(race_node: Node) -> void:
 	rv.add_child(_ers)
 	_drs = UiKit.label("DRS", 22, UiKit.DIM)
 	rv.add_child(_drs)
+	_tyre = TyreWidget.new()
+	_tyre.setup(race.local_car())
+	rv.add_child(_tyre)
 	root.add_child(right)
 	UiKit.place(right, Control.PRESET_BOTTOM_RIGHT, 22)
 
@@ -87,6 +92,11 @@ func setup(race_node: Node) -> void:
 	root.add_child(_damage)
 	UiKit.place(_damage, Control.PRESET_CENTER_RIGHT, 18)
 	_damage.visible = race.damage_mode != DamageModel.Mode.OFF
+
+	_pit = PitPanel.new()
+	_pit.setup(race)
+	root.add_child(_pit)
+	UiKit.place(_pit, Control.PRESET_CENTER_BOTTOM, 22)
 
 	_map = Minimap.new()
 	_map.setup(race.track, race.cars, race.local_index)
@@ -154,6 +164,8 @@ func refresh(delta: float) -> void:
 		var on := Color(0.1, 1.0, 0.3) if i < 5 else (Color(1.0, 0.1, 0.1) if i < 10 else Color(0.35, 0.35, 1.0))
 		_leds[i].color = on if i < lit else Color(0.12, 0.13, 0.16)
 	_damage.refresh(delta)
+	_pit.refresh(delta)
+	_tyre.queue_redraw()
 	_ers.value = me.ers
 	var available: bool = race.track.in_drs_zone(me.s)
 	_drs.text = "DRS ●" if me.drs_open else (Loc.t("drs_ready") if available else "DRS")

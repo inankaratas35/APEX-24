@@ -29,7 +29,7 @@ func _build() -> void:
 	panel.add_child(v)
 	v.add_child(UiKit.label(Loc.t("settings"), 32))
 	var tabs := TabContainer.new()
-	tabs.custom_minimum_size = Vector2(640, 500)
+	tabs.custom_minimum_size = Vector2(640, 560)
 	v.add_child(tabs)
 	_graphics_tab(_page(tabs, "tab_graphics"))
 	_driving_tab(_page(tabs, "tab_driving"))
@@ -73,6 +73,8 @@ func _driving_tab(v: VBoxContainer) -> void:
 	_switch(v, "stability", Settings.stability, func(on: bool) -> void: Settings.stability = on)
 	_switch(v, "abs", Settings.abs_on, func(on: bool) -> void: Settings.abs_on = on)
 	_switch(v, "vibration", Settings.vibration, func(on: bool) -> void: Settings.vibration = on)
+	_switch(v, "pit_limiter_auto", Settings.pit_limiter_auto, func(on: bool) -> void: Settings.pit_limiter_auto = on)
+	_switch(v, "pit_assist", Settings.pit_assist, func(on: bool) -> void: Settings.pit_assist = on)
 	v.add_child(UiKit.note(Loc.t("assist_hint"), 600, 15))
 	v.add_child(UiKit.note(Loc.t("controls"), 600, 13))
 

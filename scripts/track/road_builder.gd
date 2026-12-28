@@ -160,7 +160,8 @@ func _build_markings() -> void:
 	for zone in t.drs_zones:
 		var s: float = zone[0]
 		var yaw := t.yaw_at(s)
-		var at := t.point_at(s, t.half_width + 1.6)
+		var side := -t.pit_side if _in_pit_zone(s, t.pit_side) else 1.0
+		var at := t.point_at(s, side * (t.half_width + 1.6))
 		_box(at + Vector3.UP * 1.6, Vector3(1.6, 0.7, 0.1), yaw, green)
 		_text("DRS", at + Vector3.UP * 1.6 + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.07), yaw, 0.004, Color.BLACK)
 	# Checkpoint posts.
@@ -168,7 +169,8 @@ func _build_markings() -> void:
 	for k in range(1, TrackGenerator.CHECKPOINTS):
 		var s := t.length * k / TrackGenerator.CHECKPOINTS
 		for side in [-1.0, 1.0]:
-			_box(t.point_at(s, side * (t.half_width + 1.4)) + Vector3.UP * 0.5, Vector3(0.12, 1.0, 0.12), t.yaw_at(s), post, false)
+			if not _in_pit_zone(s, side):
+				_box(t.point_at(s, side * (t.half_width + 1.4)) + Vector3.UP * 0.5, Vector3(0.12, 1.0, 0.12), t.yaw_at(s), post, false)
 
 func _gantry(s: float, title: String, color: Color) -> Vector3:
 	var yaw := t.yaw_at(s)
@@ -176,9 +178,14 @@ func _gantry(s: float, title: String, color: Color) -> Vector3:
 	var steel := flat_material(Color(0.12, 0.12, 0.14), 0.4, 0.8)
 	var centre := t.point_at(s)
 	var span := t.half_width + 1.8
+	# Legs stay out of the pit lane: the gantry stretches across it instead.
+	var spans := {-1.0: span, 1.0: span}
+	if t.pit_u(s) < TrackGenerator.PIT_LENGTH:
+		spans[t.pit_side] = t.half_width + TrackGenerator.PIT_OUTER_OFFSET + 0.8
 	for side in [-1.0, 1.0]:
-		_box(centre + basis * Vector3(side * span, 3.5, 0), Vector3(0.4, 7.0, 0.4), yaw, steel)
-	_box(centre + Vector3.UP * 7.2, Vector3(span * 2.0 + 0.4, 1.3, 0.5), yaw, flat_material(color, 0.6))
+		_box(centre + basis * Vector3(side * spans[side], 3.5, 0), Vector3(0.4, 7.0, 0.4), yaw, steel)
+	var middle: float = (spans[1.0] - spans[-1.0]) * 0.5
+	_box(centre + basis * Vector3(middle, 7.2, 0), Vector3(spans[-1.0] + spans[1.0] + 0.4, 1.3, 0.5), yaw, flat_material(color, 0.6))
 	_text(title, centre + Vector3.UP * 7.2 + basis * Vector3(0, 0, 0.27), yaw, 0.0075, Color.WHITE)
 	return centre
 
@@ -210,28 +217,97 @@ func _build_start_gantry() -> void:
 		if not t.in_tunnel(s):
 			_gantry(s, sponsors[k], Color.from_hsv(0.13 + 0.22 * k, 0.8, 0.35))
 
+## True when a trackside object at `lat` beside arc length s would stand in the pit lane.
+func _in_pit_zone(s: float, lat: float) -> bool:
+	return t.pit_u(s) < TrackGenerator.PIT_LENGTH and lat * t.pit_side > 0.0
+
+## Ribbon in pit-side offsets (metres beyond the road edge) between two pit distances.
+func _pit_ribbon(st: SurfaceTool, u_from: float, u_to: float, inner: float, outer: float, lift: float) -> void:
+	var u := u_from
+	while u < u_to:
+		var next := minf(u + 3.0, u_to)
+		var a := t.pit_s(u)
+		var b := t.pit_s(next)
+		var points := [_pit_point(a, inner, lift), _pit_point(a, outer, lift), _pit_point(b, outer, lift), _pit_point(b, inner, lift)]
+		MeshUtil.quad(st, points, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(inner, u), Vector2(outer, u), Vector2(outer, next), Vector2(inner, next)])
+		u = next
+
+func _pit_point(s: float, offset: float, lift: float) -> Vector3:
+	return t.point_at(s, t.pit_lateral(offset)) + Vector3.UP * lift
+
 func _build_pit_lane() -> void:
-	var asphalt := flat_material(Color(0.07, 0.07, 0.08), 0.75)
+	var lane := flat_material(Color(0.075, 0.078, 0.09), 0.7)
 	var yellow := flat_material(Color(0.95, 0.8, 0.05), 0.5)
+	var white := flat_material(Color(0.9, 0.9, 0.92), 0.5)
+	var concrete := flat_material(Color(0.66, 0.67, 0.70), 0.6, 0.1)
+	concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var red := flat_material(Color(0.75, 0.05, 0.05), 0.5)
+	red.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var roof := flat_material(Color(0.14, 0.15, 0.18), 0.5, 0.4)
-	var first := t.length - 140.0
-	var s := first
+	var taper := TrackGenerator.PIT_TAPER
+	var length := TrackGenerator.PIT_LENGTH
+	var wall := TrackGenerator.PIT_WALL_OFFSET
+
+	var surface := MeshUtil.begin()
+	_pit_ribbon(surface, 0.0, length, wall, TrackGenerator.PIT_OUTER_OFFSET, 0.016)
+	_add(surface, lane)
+	var guide := MeshUtil.begin()
+	_pit_ribbon(guide, 4.0, taper, 0.15, 0.4, 0.03)
+	_pit_ribbon(guide, length - taper, length - 4.0, 0.15, 0.4, 0.03)
+	_pit_ribbon(guide, taper, length - taper, TrackGenerator.PIT_DRIVE_OFFSET + 1.55, TrackGenerator.PIT_DRIVE_OFFSET + 1.7, 0.03)
+	_add(guide, yellow)
+	var lines := MeshUtil.begin()
+	for u in [taper, length - taper]:
+		_pit_ribbon(lines, u - 0.25, u + 0.25, wall, TrackGenerator.PIT_OUTER_OFFSET - 0.2, 0.032)
+	_add(lines, white)
+
+	# The pit wall, striped red on its cap.
+	var body := MeshUtil.begin()
+	var cap := MeshUtil.begin()
+	var u := taper
 	var k := 0
-	while s < t.length + 30.0:
-		var i := t.index_at(s)
+	while u < length - taper - 0.5:
+		var next := minf(u + 3.0, length - taper)
+		var a := t.pit_s(u)
+		var b := t.pit_s(next)
+		for side in [wall - 0.16, wall + 0.16]:
+			var p0 := _pit_point(a, side, 0.0)
+			var p1 := _pit_point(b, side, 0.0)
+			var outward := (p0 - _pit_point(a, wall, 0.0)).normalized()
+			MeshUtil.flat_quad(body, [p0, p1, p1 + Vector3.UP * 0.8, p0 + Vector3.UP * 0.8], outward)
+		var top := [_pit_point(a, wall - 0.16, 0.8), _pit_point(a, wall + 0.16, 0.8), _pit_point(b, wall + 0.16, 0.8), _pit_point(b, wall - 0.16, 0.8)]
+		MeshUtil.flat_quad(cap if k % 2 == 0 else body, top, Vector3.UP)
+		u = next
+		k += 1
+	_add(body, concrete, true, true)
+	_add(cap, red)
+
+	for entry in [[taper - 1.0, "80"], [length - taper + 1.0, "PIT END"]]:
+		var s: float = t.pit_s(entry[0])
+		var at := _pit_point(s, TrackGenerator.PIT_OUTER_OFFSET - 0.6, 0.0)
+		_box(at + Vector3.UP * 0.7, Vector3(0.12, 1.4, 0.12), t.yaw_at(s), roof, false)
+		_box(at + Vector3.UP * 1.7, Vector3(1.1, 0.8, 0.08), t.yaw_at(s), white, false)
+		_text(entry[1], at + Vector3.UP * 1.7 + Basis(Vector3.UP, t.yaw_at(s)) * Vector3(0, 0, 0.05), t.yaw_at(s), 0.0042, Color(0.8, 0.0, 0.0))
+
+	# One box and garage per team.
+	t.pit_box_materials.clear()
+	for team_index in RosterData.TEAMS.size():
+		var team: Dictionary = RosterData.TEAMS[team_index]
+		var s := t.pit_s(t.pit_box_u(team_index))
 		var yaw := t.yaw_at(s)
 		var basis := Basis(Vector3.UP, yaw)
-		var wall := t.wall_left[i]
-		var lane := t.point_at(s, -(wall + 4.0))
-		lane.y = t.pos[i].y
-		if t.clearance(lane, t.half_width + 6.0) > t.half_width + 3.0:
-			_box(lane + Vector3.UP * -0.03, Vector3(6.5, 0.04, 8.2), yaw, asphalt, false)
-			_box(lane + basis * Vector3(3.0, 0.0, 0.0), Vector3(0.15, 0.02, 8.2), yaw, yellow, false)
-			var team: Dictionary = RosterData.TEAMS[k % 12]
-			var garage := lane + basis * Vector3(-7.0, 0, 0)
-			if t.clearance(garage, t.half_width + 9.0) > t.half_width + 6.0:
-				_box(garage + Vector3.UP * 2.0, Vector3(6.0, 4.0, 7.6), yaw, roof)
-				_box(garage + basis * Vector3(3.05, 3.3, 0), Vector3(0.1, 0.9, 7.6), yaw, flat_material(team["primary"], 0.5, 0.0, 0.25))
-				_text(String(team["name"]).to_upper(), garage + basis * Vector3(3.12, 3.3, 0), yaw + PI * 0.5, 0.005, Color.WHITE)
-				k += 1
-		s += 8.0
+		var centre := _pit_point(s, TrackGenerator.PIT_BOX_OFFSET, 0.026)
+		var glow := flat_material(team["primary"], 0.4, 0.0, 0.5)
+		t.pit_box_materials.append(glow)
+		for edge in [-1.0, 1.0]:
+			_box(centre + basis * Vector3(edge * 1.45, 0, 0), Vector3(0.14, 0.012, 6.6), yaw, glow, false)
+			_box(centre + basis * Vector3(0, 0, edge * 3.3), Vector3(3.04, 0.012, 0.14), yaw, glow, false)
+		var garage := _pit_point(s, TrackGenerator.PIT_OUTER_OFFSET + 4.2, 0.0)
+		if t.clearance(garage, t.half_width + 9.0) > t.half_width + 6.0:
+			var face := basis * Vector3(-t.pit_side * 3.05, 0, 0)
+			_box(garage + Vector3.UP * 2.0, Vector3(6.0, 4.0, 10.4), yaw, roof)
+			_box(garage + face + Vector3.UP * 3.3, Vector3(0.1, 0.9, 10.4), yaw, flat_material(team["primary"], 0.5, 0.0, 0.25))
+			_text(String(team["name"]).to_upper(), garage + face * 1.03 + Vector3.UP * 3.3, yaw - PI * 0.5 * t.pit_side, 0.005, Color.WHITE)
+		# Elevated sections need a deck under the lane and garage.
+		if t.pos[t.index_at(s)].y > 3.0:
+			_box(_pit_point(s, 7.0, -0.45), Vector3(14.0, 0.6, TrackGenerator.PIT_BOX_SPACING + 0.4), yaw, roof, false)

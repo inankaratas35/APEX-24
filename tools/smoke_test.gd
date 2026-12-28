@@ -76,7 +76,12 @@ func _test_track(index: int, laps: int, weather: String) -> void:
 	for car in race.cars:
 		broken += 1 if car.damage.needs_repair() else 0
 		wear += car.damage.total_loss()
-	print("  damage: cars needing repair=%d, average zone loss=%.2f" % [broken, wear / race.cars.size()])
+	var stops := 0
+	var in_pit := 0
+	for car in race.cars:
+		stops += car.pit_stops
+		in_pit += 1 if car.pit_state != 0 else 0
+	print("  damage: cars needing repair=%d, average zone loss=%.2f, pit stops=%d, still in pit=%d" % [broken, wear / race.cars.size(), stops, in_pit])
 	var finished := 0
 	var best := INF
 	var slowest_completed := 999
