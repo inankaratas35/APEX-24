@@ -1,0 +1,75 @@
+class_name Showroom
+extends Node3D
+## Studio scene with a turntable, used behind the menu, garage and podium.
+
+var turntable: Node3D
+var camera: Camera3D
+var car: CarVisual
+var spin_speed := 0.35
+
+func _ready() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.015, 0.018, 0.028)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.35, 0.38, 0.48)
+	env.ambient_light_energy = 0.8
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_hdr_threshold = 1.1
+	env.ssr_enabled = Settings.gfx["ssr"]
+	env.ssao_enabled = Settings.gfx["ssao"]
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-48, 32, 0)
+	key.light_energy = 1.4
+	key.shadow_enabled = true
+	add_child(key)
+	for spec in [[Vector3(-6, 3.5, -4), Color(1.0, 0.2, 0.25)], [Vector3(6, 3.0, 2), Color(0.25, 0.6, 1.0)], [Vector3(0, 5, 6), Color(1, 1, 1)]]:
+		var l := OmniLight3D.new()
+		l.position = spec[0]
+		l.light_color = spec[1]
+		l.light_energy = 3.0
+		l.omni_range = 16.0
+		add_child(l)
+	var floor_mesh := PlaneMesh.new()
+	floor_mesh.size = Vector2(60, 60)
+	floor_mesh.material = RoadBuilder.flat_material(Color(0.03, 0.032, 0.04), 0.12, 0.5)
+	var floor_node := MeshInstance3D.new()
+	floor_node.mesh = floor_mesh
+	floor_node.position.y = -0.11
+	add_child(floor_node)
+	turntable = Node3D.new()
+	add_child(turntable)
+	var disc := CylinderMesh.new()
+	disc.top_radius = 3.6
+	disc.bottom_radius = 3.7
+	disc.height = 0.1
+	disc.radial_segments = 64
+	disc.material = RoadBuilder.flat_material(Color(0.06, 0.06, 0.07), 0.2, 0.7)
+	var disc_node := MeshInstance3D.new()
+	disc_node.mesh = disc
+	disc_node.position.y = -0.055
+	add_child(disc_node)
+	camera = Camera3D.new()
+	camera.fov = 42.0
+	add_child(camera)
+	frame(Vector3(6.2, 2.4, -6.6), Vector3(0, 0.35, 0))
+	camera.make_current()
+
+func frame(eye: Vector3, target: Vector3) -> void:
+	camera.position = eye
+	camera.look_at_from_position(eye, target)
+
+func show_car(driver: int) -> void:
+	if car == null:
+		car = CarVisual.new()
+		turntable.add_child(car)
+	car.setup(driver)
+
+func _process(delta: float) -> void:
+	turntable.rotation.y += delta * spin_speed
+	if car != null:
+		car.update_visual(delta, 0.0, 0.25, false, true)

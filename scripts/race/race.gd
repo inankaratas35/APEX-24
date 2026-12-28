@@ -1,0 +1,434 @@
+extends Node3D
+## Race scene: builds the world, runs the simulation for solo, host and client roles.
+
+const HUD := preload("res://scripts/ui/hud.gd")
+const PAUSE := preload("res://scripts/ui/pause_menu.gd")
+
+var track: TrackGenerator
+var env: EnvironmentController
+var director: RaceDirector
+var cars: Array = []
+var ais: Array = []              # AIDriverController or null, parallel to cars
+var peers: Array[int] = []
+var local_index := 0
+var rig: CameraRig
+var audio: AudioSynth
+var weather_fx: WeatherFx
+var hud: CanvasLayer
+var pause_menu: CanvasLayer
+var authority := true
+var visuals := true
+## Test hook: drive the local car with the AI.
+var autopilot := false
+
+var _snap_clock := 0.0
+var _weather_clock := 0.0
+var _load_wait := 0.0
+var _seq := 0
+var _history: Dictionary = {}
+var _buffers: Array = []
+var _server_time := 0.0
+var _render_time := 0.0
+var _reset_cooldown := 0.0
+var _end_delay := 0.0
+var _closed := false
+
+func _ready() -> void:
+	visuals = DisplayServer.get_name() != "headless"
+	authority = Net.mode != Net.Mode.CLIENT
+	if GameState.grid.is_empty():
+		GameState.grid = GameState.build_grid({1: GameState.local_driver}, true, 1)
+	var config: Dictionary = GameState.config
+	var data := TracksData.get_track(config["track"])
+
+	track = TrackGenerator.new()
+	add_child(track)
+	track.build(config["track"], visuals)
+	env = EnvironmentController.new()
+	add_child(env)
+	env.setup(config["weather"], data.get("sunset", false))
+	track.compute_speed_profile(1.0)
+
+	for i in GameState.grid.size():
+		var entry: Dictionary = GameState.grid[i]
+		var car := FormulaCarController.new()
+		add_child(car)
+		car.setup(entry["driver"], track, config["equal"], visuals)
+		var slot := track.grid_slot(i)
+		car.idx = track.index_at(slot["s"])
+		car.place(slot["pos"], slot["yaw"])
+		car.wetness = env.wetness
+		cars.append(car)
+		peers.append(int(entry["peer"]))
+		ais.append(AIDriverController.new(car, config["difficulty"]) if authority and int(entry["peer"]) == 0 else null)
+		_buffers.append(SnapshotBuffer.new())
+		if int(entry["peer"]) == Net.my_id():
+			local_index = i
+
+	director = RaceDirector.new()
+	director.setup(track, cars, config["laps"], int(config["track"]) * 977 + GameState.grid.size())
+	director.lights_changed.connect(_on_lights)
+	director.race_started.connect(_on_go)
+	director.car_finished.connect(_on_car_finished)
+
+	rig = CameraRig.new()
+	add_child(rig)
+	rig.set_target(cars[local_index])
+	rig.update_camera(1.0)
+	audio = AudioSynth.new()
+	add_child(audio)
+	cars[local_index].shifted.connect(func(up: bool) -> void:
+		if not up:
+			audio.pop())
+	weather_fx = WeatherFx.new()
+	add_child(weather_fx)
+	hud = HUD.new()
+	add_child(hud)
+	hud.setup(self)
+	pause_menu = PAUSE.new()
+	add_child(pause_menu)
+
+	if Net.is_active():
+		Net.snapshot_received.connect(_on_snapshot)
+		Net.race_event.connect(_on_race_event)
+		Net.report_loaded()
+	else:
+		director.start_lights()
+
+func local_car() -> FormulaCarController:
+	return cars[local_index]
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("camera"):
+		rig.cycle()
+	elif event.is_action_pressed("tower"):
+		hud.toggle_tower()
+	elif event.is_action_pressed("pause"):
+		pause_menu.toggle()
+	elif event.is_action_pressed("reset_car"):
+		_request_reset()
+
+func _request_reset() -> void:
+	if director.state != "racing" or _reset_cooldown > 0.0:
+		return
+	_reset_cooldown = 3.0
+	if authority:
+		local_car().reset_to_track()
+	else:
+		Net.request_reset()
+
+func _read_input(car: FormulaCarController) -> void:
+	car.throttle = Input.get_action_strength("throttle")
+	car.brake = Input.get_action_strength("brake")
+	car.steer_input = Input.get_axis("steer_left", "steer_right")
+	car.drs_request = Input.is_action_pressed("drs")
+	car.ers_request = Input.is_action_pressed("ers")
+
+func _physics_process(delta: float) -> void:
+	sim_step(delta)
+
+func sim_step(delta: float) -> void:
+	_reset_cooldown = maxf(_reset_cooldown - delta, 0.0)
+	if authority and Net.is_active() and director.state == "grid":
+		_load_wait += delta
+		if (Net.everyone_loaded() and _load_wait > 1.0) or _load_wait > 25.0:
+			director.start_lights()
+	var racing := director.state == "racing" or director.state == "finished"
+
+	_weather_clock += delta
+	if _weather_clock > 0.5:
+		_weather_clock = 0.0
+		env.update_weather(director.race_time)
+
+	var me := local_car()
+	if autopilot:
+		if ais[local_index] == null:
+			ais[local_index] = AIDriverController.new(me, GameState.config["difficulty"])
+		ais[local_index].update(cars, delta, racing)
+	else:
+		_read_input(me)
+		# Once across the line the car cruises itself in.
+		if director.info[local_index]["finished"]:
+			me.throttle = 0.2
+			me.brake = 0.4 if me.speed() > 40.0 else 0.0
+
+	_update_draft()
+	if authority:
+		_step_authority(delta, racing)
+	else:
+		_step_client(delta, racing)
+
+	director.update(delta, authority)
+	if authority:
+		if Net.is_active():
+			_snap_clock += delta
+			if _snap_clock >= 1.0 / GameConfig.SNAPSHOT_HZ:
+				_snap_clock = 0.0
+				_send_snapshots()
+		_check_end(delta)
+
+func _step_authority(delta: float, racing: bool) -> void:
+	for i in cars.size():
+		var car: FormulaCarController = cars[i]
+		car.wetness = env.wetness
+		if i != local_index:
+			if peers[i] > 0 and Net.inputs.has(peers[i]):
+				_apply_input(car, Net.inputs[peers[i]])
+			elif ais[i] != null:
+				ais[i].update(cars, delta, racing)
+		# Cars are held on the grid until the lights go out.
+		if racing:
+			car.step(delta)
+	if racing:
+		_collide(range(cars.size()), true)
+
+func _apply_input(car: FormulaCarController, input: Dictionary) -> void:
+	car.throttle = input["throttle"]
+	car.brake = input["brake"]
+	car.steer_input = input["steer"]
+	car.drs_request = int(input["flags"]) & 1 != 0
+	car.ers_request = int(input["flags"]) & 2 != 0
+
+func _step_client(delta: float, racing: bool) -> void:
+	var me := local_car()
+	me.wetness = env.wetness
+	_seq += 1
+	Net.send_input(_seq, me.throttle, me.brake, me.steer_input, (1 if me.drs_request else 0) | (2 if me.ers_request else 0))
+	if racing:
+		me.step(delta)
+		_history[_seq] = [me.position, me.yaw]
+		_history.erase(_seq - 180)
+	_render_time += delta
+	var wanted := _server_time - GameConfig.INTERP_DELAY
+	_render_time = wanted if absf(wanted - _render_time) > 0.3 else lerpf(_render_time, wanted, 0.05)
+	_server_time += delta
+	for i in cars.size():
+		if i == local_index:
+			continue
+		var state: Dictionary = _buffers[i].sample(_render_time)
+		if not state.is_empty():
+			_apply_remote(cars[i], state, delta)
+	if racing:
+		_collide([local_index], false)
+
+func _apply_remote(car: FormulaCarController, state: Dictionary, delta: float) -> void:
+	car.position = state["pos"]
+	car.yaw = state["yaw"]
+	car.vx = state["vx"]
+	car.vy = state["vy"]
+	car.yaw_rate = state["yaw_rate"]
+	car.steer = state["steer"]
+	var flags: int = state["flags"]
+	car.drs_open = flags & 1 != 0
+	car.brake = 1.0 if flags & 2 != 0 else 0.0
+	car.lockup = flags & 4 != 0
+	car.idx = track.nearest_index(car.position, car.idx)
+	car.s = track.progress_of(car.position, car.idx)
+	car.lateral = track.lateral(car.position, car.idx)
+	car.gear = clampi(1 + int(absf(car.vx) / 13.0), 1, 8)
+	car.rpm = lerpf(car.rpm, 6000.0 + fposmod(absf(car.vx), 13.0) * 450.0, clampf(delta * 8.0, 0.0, 1.0))
+	car.rotation = Vector3(atan(track.tangent[car.idx].y) * signf(car.forward().dot(track.tangent[car.idx])), car.yaw, track.bank[car.idx])
+
+func _update_draft() -> void:
+	for car in cars:
+		var best := 0.0
+		if car.speed() > 30.0:
+			for other in cars:
+				if other == car:
+					continue
+				var gap: float = fposmod(other.s - car.s, track.length)
+				if gap > 4.0 and gap < 38.0 and absf(other.lateral - car.lateral) < 2.2:
+					best = maxf(best, 1.0 - gap / 38.0)
+		car.draft = best
+
+## Two circles per car.  The host moves both cars, a client only moves its own.
+func _collide(active: Array, both: bool) -> void:
+	for a_index in active:
+		var a: FormulaCarController = cars[a_index]
+		for b_index in cars.size():
+			if b_index == a_index or (both and b_index < a_index):
+				continue
+			var b: FormulaCarController = cars[b_index]
+			if a.position.distance_squared_to(b.position) > 36.0 or absf(a.position.y - b.position.y) > 2.0:
+				continue
+			for oa in [1.45, -1.35]:
+				for ob in [1.45, -1.35]:
+					var diff: Vector3 = (b.position + b.forward() * ob) - (a.position + a.forward() * oa)
+					diff.y = 0.0
+					var dist := diff.length()
+					if dist >= 1.96 or dist < 0.001:
+						continue
+					var n := diff / dist
+					var overlap := 1.96 - dist
+					var closing := (a.velocity() - b.velocity()).dot(n)
+					if both:
+						a.position -= n * overlap * 0.5
+						b.position += n * overlap * 0.5
+					else:
+						a.position -= n * overlap
+					if closing > 0.0:
+						a.set_velocity(a.velocity() - n * closing * 0.6)
+						if both:
+							b.set_velocity(b.velocity() + n * closing * 0.6)
+
+func _send_snapshots() -> void:
+	var body := StreamPeerBuffer.new()
+	for i in cars.size():
+		SnapshotBuffer.write_car(body, cars[i], director.info[i]["completed"], director.info[i]["finished"])
+	for p in Net.players:
+		if p == 1 or not Net.loaded.has(p):
+			continue
+		var packet := StreamPeerBuffer.new()
+		packet.put_float(director.race_time)
+		packet.put_u32(int(Net.inputs[p]["seq"]) if Net.inputs.has(p) else 0)
+		packet.put_u8(cars.size())
+		packet.put_data(body.data_array)
+		Net.send_snapshot(p, packet.data_array)
+
+func _on_snapshot(data: PackedByteArray) -> void:
+	var packet := StreamPeerBuffer.new()
+	packet.data_array = data
+	var time := packet.get_float()
+	var ack := int(packet.get_u32())
+	var n := packet.get_u8()
+	if n != cars.size():
+		return
+	_server_time = time if absf(time - _server_time) > 0.25 else lerpf(_server_time, time, 0.1)
+	for i in n:
+		var state := SnapshotBuffer.read_car(packet)
+		state["t"] = time
+		if director.state != "grid" and director.state != "lights":
+			director.info[i]["completed"] = state["completed"]
+		if i == local_index:
+			_reconcile(state, ack)
+		else:
+			_buffers[i].push(state)
+
+## Compare the server state with what we predicted for the acknowledged input and
+## blend the difference in, shifting later predictions so it is not applied twice.
+func _reconcile(state: Dictionary, ack: int) -> void:
+	var me := local_car()
+	if not _history.has(ack):
+		if me.position.distance_to(state["pos"]) > 12.0:
+			me.place(state["pos"], state["yaw"])
+		return
+	var error: Vector3 = (state["pos"] as Vector3) - (_history[ack][0] as Vector3)
+	var yaw_error := angle_difference(_history[ack][1], state["yaw"])
+	if error.length() > 10.0:
+		me.place(state["pos"], state["yaw"])
+		me.vx = state["vx"]
+		me.vy = state["vy"]
+		_history.clear()
+		return
+	var fix := error * 0.12
+	var yaw_fix := yaw_error * 0.12
+	me.position.x += fix.x
+	me.position.z += fix.z
+	me.yaw = wrapf(me.yaw + yaw_fix, -PI, PI)
+	for key in _history:
+		if key >= ack:
+			_history[key][0] += fix
+			_history[key][1] += yaw_fix
+
+func _on_race_event(event: Dictionary) -> void:
+	match String(event.get("type", "")):
+		"lights":
+			if not authority:
+				director.state = "lights"
+				director.lights = event["n"]
+				_show_lights(event["n"])
+		"go":
+			if not authority:
+				director.start_racing()
+		"finish":
+			if not authority:
+				var d: Dictionary = director.info[event["car"]]
+				d["finished"] = true
+				d["time"] = event["time"]
+				if director.winner_time < 0.0:
+					director.winner_time = event["time"]
+					director.state = "finished"
+				if int(event["car"]) == local_index:
+					hud.show_banner(Loc.t("finished"), 6.0)
+		"reset":
+			if authority:
+				var i := peers.find(int(event["peer"]))
+				if i >= 0:
+					cars[i].reset_to_track()
+		"left":
+			# A player who leaves mid-race is taken over by the AI.
+			var i := peers.find(int(event["peer"]))
+			if authority and i >= 0:
+				peers[i] = 0
+				ais[i] = AIDriverController.new(cars[i], GameState.config["difficulty"])
+
+func _show_lights(n: int) -> void:
+	for i in track.start_lamps.size():
+		track.start_lamps[i].emission_energy_multiplier = 7.0 if i < n else 0.0
+	hud.set_lights(n)
+	if n > 0:
+		audio.beep(520.0, 0.18)
+
+func _on_lights(n: int) -> void:
+	if director.state == "lights":
+		_show_lights(n)
+		Net.broadcast_event({"type": "lights", "n": n})
+
+func _on_go() -> void:
+	_show_lights(0)
+	hud.lights_out()
+	audio.beep(1040.0, 0.45)
+	if authority:
+		Net.broadcast_event({"type": "go"})
+
+func _on_car_finished(i: int) -> void:
+	if not authority:
+		return
+	Net.broadcast_event({"type": "finish", "car": i, "time": director.info[i]["time"]})
+	if i == local_index:
+		hud.show_banner(Loc.t("finished"), 6.0)
+
+func _check_end(delta: float) -> void:
+	if _closed or director.winner_time < 0.0:
+		return
+	var me_done: bool = director.info[local_index]["finished"]
+	# Solo players do not wait for the whole field.
+	if director.should_close() or (not Net.is_active() and me_done):
+		_end_delay += delta
+		if _end_delay > 5.0 and visuals:
+			_closed = true
+			if Net.is_active():
+				Net.end_race(director.results())
+			else:
+				GameState.results = director.results()
+				GameState.goto("results")
+
+func _process(delta: float) -> void:
+	if not visuals:
+		return
+	rig.update_camera(delta)
+	var me := local_car()
+	var cam := rig.camera.global_position
+	var raining := env.wetness > 0.2 or env.night > 0.5
+	for car in cars:
+		var near: bool = car.global_position.distance_squared_to(cam) < 14400.0
+		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
+	var sheltered := track.in_tunnel(me.s)
+	weather_fx.update_weather(rig.camera, 0.0 if sheltered else env.rain)
+	audio.active = not get_tree().paused
+	audio.rpm = me.rpm
+	audio.throttle = me.throttle
+	audio.speed = me.speed()
+	audio.rain = 0.0 if sheltered else env.rain
+	audio.kerb = 1.0 if me.on_kerb and me.speed() > 8.0 else (0.5 if me.off_track and me.speed() > 8.0 else 0.0)
+	audio.screech = 1.0 if me.lockup or absf(me.vy) > 4.5 else 0.0
+	var nearest := 1.0e9
+	for car in cars:
+		if car == me:
+			continue
+		var d: float = car.global_position.distance_to(me.global_position)
+		if d < nearest:
+			nearest = d
+			audio.rival_rpm = car.rpm
+	audio.rival_gain = clampf(1.0 - nearest / 45.0, 0.0, 1.0)
+	hud.refresh(delta)
