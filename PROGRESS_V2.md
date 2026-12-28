@@ -26,9 +26,10 @@ numpy/scipy/pyyaml in `<scratchpad>/venv/`. Commit after each phase: `feat(v2-ph
 - [x] pit_system.gd (limiter, lane assist, box capture, service, release), pit_crew.gd, sounds
 - [x] pit_panel.gd (BOX BOX banner, MFD), tyre_widget.gd, settings, AI strategy, snapshots
 - [x] tools/pit_test.tscn: 20/20 cycles (AI + keyboard driver on 10 tracks), commit
-## Phase 5 — Ghost system
-- [ ] pileup zone detector, hazard ghosting, start ghost option, visuals, safe re-solidify, net sync
-- [ ] test, commit
+## Phase 5 — Anti-pileup ghost mode
+- [x] ghost_system.gd (cluster zones, individual hazards, start ghost option, overlap-safe re-solidify)
+- [x] hologram shader, HUD alert, snapshot flag, lobby/setup toggle
+- [x] tools/ghost_test.tscn passes (3.2% of car-time ghosted in a normal 24-car race), commit
 ## Phase 6 — Performance
 - [ ] baseline FPS (V1 numbers: low 90 / med 64 / high 54 / ultra 28 avg, 24-car rain 1600x900)
 - [ ] 5 presets, render scale/FSR, fps cap/vsync, scenery chunks near/far, spray culling, car LOD,

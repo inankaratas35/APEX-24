@@ -10,7 +10,7 @@ const SCENES := {
 	"results": "res://scenes/results.tscn",
 }
 
-var config := {"track": 0, "laps": 3, "weather": "rain", "equal": false, "difficulty": 1, "ai_fill": true, "damage": 2}
+var config := {"track": 0, "laps": 3, "weather": "rain", "equal": false, "difficulty": 1, "ai_fill": true, "damage": 2, "start_ghost": true}
 ## Each entry: {"driver": int, "peer": int (0 = AI)}
 var grid: Array[Dictionary] = []
 var local_driver := 0

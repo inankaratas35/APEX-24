@@ -23,6 +23,9 @@ var _rear_wing: Node3D
 var _paint: ShaderMaterial
 var _tyres: Array[MeshInstance3D] = []
 var _compound := -1
+var _ghost := false
+
+static var _ghost_overlay: ShaderMaterial
 var _led_material: ShaderMaterial
 var _flap_angle := 0.0
 var _spin := 0.0
@@ -202,6 +205,19 @@ func _build_decals(data: Dictionary, team: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024)
 		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030)
+
+## Translucent hologram look for cars that cannot be hit.
+func set_ghost(on: bool) -> void:
+	if on == _ghost:
+		return
+	_ghost = on
+	if _ghost_overlay == null:
+		_ghost_overlay = ShaderMaterial.new()
+		_ghost_overlay.shader = load("res://shaders/ghost.gdshader")
+	for node in find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		mesh.transparency = 0.65 if on else 0.0
+		mesh.material_overlay = _ghost_overlay if on else null
 
 ## Sidewall colour and tread, as per-instance uniforms so all cars share one material.
 func set_compound(compound: int) -> void:

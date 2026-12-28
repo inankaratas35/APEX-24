@@ -114,6 +114,8 @@ const S := {
 	"tyre_2": ["Sert (H)", "Hard (H)"],
 	"tyre_3": ["Geçiş (I)", "Intermediate (I)"],
 	"tyre_4": ["Yağmur (W)", "Wet (W)"],
+	"ghost_mode": ["HAYALET BÖLGESİ", "GHOST MODE"],
+	"start_ghost": ["Start Hayalet Modu (İlk 5 Saniye)", "Start Ghost Mode (First 5 Seconds)"],
 	"tab_graphics": ["Grafik", "Graphics"],
 	"tab_driving": ["Sürüş Yardımları", "Driving Assists"],
 	"tab_general": ["Genel", "General"],

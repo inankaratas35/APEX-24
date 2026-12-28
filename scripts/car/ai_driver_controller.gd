@@ -71,9 +71,12 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 			continue
 		var side: float = other.lateral - car.lateral
 		# Never arrive faster than the car directly ahead can be slowed to.
-		if gap > 0.0 and absf(side) < 2.1:
-			var room := maxf(gap - 6.5, 0.0)
-			follow_speed = minf(follow_speed, sqrt(other.speed() * other.speed() + 2.0 * 11.0 * room) - (2.0 if gap < 6.5 else 0.0))
+		# A stranded ghost can be driven straight through.
+		if gap > 0.0 and absf(side) < 2.1 and not (other.ghost and other.speed() < 12.0):
+			# A ghost opens up the gap it needs to turn solid again.
+			var keep := 8.2 if car.ghost else 6.5
+			var room := maxf(gap - keep, 0.0)
+			follow_speed = minf(follow_speed, sqrt(other.speed() * other.speed() + 2.0 * 11.0 * room) - (2.0 if gap < keep else 0.0))
 		if gap > 4.0:
 			# Closing on the car ahead: move to the freer side.
 			if absf(other.lateral - (line_d + _offset)) < 2.4 and other.speed() < v + 6.0:

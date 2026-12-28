@@ -17,6 +17,7 @@ var driver_input: DriverInput
 var weather_fx: WeatherFx
 var debris: DebrisPool
 var pit: PitSystem
+var ghosts: GhostSystem
 var damage_mode: int = DamageModel.Mode.STANDARD
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
@@ -59,6 +60,7 @@ func _ready() -> void:
 	env.setup(config["weather"], data.get("sunset", false))
 	track.compute_speed_profile(1.0)
 	pit = PitSystem.new(track)
+	ghosts = GhostSystem.new(track, bool(config.get("start_ghost", true)))
 
 	damage_mode = int(config.get("damage", DamageModel.Mode.STANDARD))
 	if visuals:
@@ -124,6 +126,8 @@ func _exit_tree() -> void:
 	AudioBank.set_cockpit(false)
 
 func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> void:
+	if hit > 5.0:
+		car.hit_timer = 1.5
 	if car == local_car() and audio != null:
 		audio.impact(hit)
 	if debris != null:
@@ -134,6 +138,9 @@ func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> v
 
 ## Two cars touched; `n` points from the first to the second.
 func _on_car_contact(a: FormulaCarController, b: FormulaCarController, n: Vector3, closing: float) -> void:
+	if closing > 8.0:
+		a.hit_timer = 1.5
+		b.hit_timer = 1.5
 	var me := local_car()
 	if (a == me or b == me) and audio != null:
 		audio.impact(closing)
@@ -252,6 +259,7 @@ func _step_authority(delta: float, racing: bool) -> void:
 		# Cars are held on the grid until the lights go out.
 		if racing and not pit.update(car, cars, delta, true):
 			car.step(delta)
+	ghosts.update(cars, delta, racing, director.race_time)
 	if racing:
 		_collide(range(cars.size()), true)
 
@@ -322,7 +330,7 @@ func _collide(active: Array, both: bool) -> void:
 				continue
 			var b: FormulaCarController = cars[b_index]
 			# Cars in the pit lane pass through each other.
-			if a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE:
+			if a.ghost or b.ghost or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE:
 				continue
 			if a.position.distance_squared_to(b.position) > 36.0 or absf(a.position.y - b.position.y) > 2.0:
 				continue
@@ -389,6 +397,7 @@ func _apply_condition_state(i: int, state: Dictionary) -> void:
 	car.tyres.compound = state["compound"]
 	car.tyres.wear = state["wear"]
 	var before := car.pit_state
+	car.ghost = state["ghost"]
 	car.pit_state = state["pit"]
 	car.pit_timer = state["pit_timer"]
 	if i != local_index or before == car.pit_state:

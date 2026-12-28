@@ -78,4 +78,7 @@ func refresh(delta: float) -> void:
 		status = Loc.t("pit_go")
 	elif car.speed_limit > 0.0 and car.speed_limit < 30.0:
 		status = Loc.t("pit_limiter")
+	if status == "" and car.ghost:
+		status = Loc.t("ghost_mode")
 	_status.text = status
+	_status.add_theme_color_override("font_color", Color(0.45, 0.85, 1.0) if status == Loc.t("ghost_mode") else Color.WHITE)

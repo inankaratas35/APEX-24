@@ -61,6 +61,8 @@ var pit_timer := 0.0
 var pit_stops := 0
 var laps_left := 99
 var ghost_timer := 0.0       # seconds of grace without car-to-car contact
+var ghost := false           # passing through other cars (see GhostSystem)
+var hit_timer := 0.0         # recently in a collision
 
 # Inputs.
 var throttle := 0.0
@@ -491,6 +493,7 @@ func update_visuals(delta: float, led_on: bool, near: bool) -> void:
 	if visual == null:
 		return
 	visual.set_compound(tyres.compound)
+	visual.set_ghost(ghost)
 	visual.update_visual(delta, vx + _u_rear * 0.5, steer, drs_open, led_on)
 	var smoking := near and damage_mode >= DamageModel.Mode.STANDARD and damage.zones[DamageModel.Zone.ENGINE] < 0.6
 	fx.update_fx(speed(), wetness, on_kerb, lockup or wheelspin, near, smoking)
