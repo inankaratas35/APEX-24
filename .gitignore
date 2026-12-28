@@ -1,0 +1,17 @@
+# Godot 4
+.godot/
+*.translation
+export_credentials.cfg
+build/
+# Blender
+*.blend1
+*.blend2
+# Python
+__pycache__/
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+# Local
+*.tmp
+screenshots/

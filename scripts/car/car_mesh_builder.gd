@@ -1,0 +1,115 @@
+class_name CarMeshBuilder
+extends RefCounted
+## Procedural open-wheel car.  Forward is -Z, origin on the ground between the axles.
+## Meshes are built once and shared by all 24 cars.
+
+const FRONT_Z := -1.80
+const REAR_Z := 1.70
+const WHEEL_R := 0.34
+const TRACK_X := 0.82
+
+static var _cache: Dictionary = {}
+
+static func meshes() -> Dictionary:
+	if _cache.is_empty():
+		_build()
+	return _cache
+
+static func _build() -> void:
+	var paint := MeshUtil.begin()
+	var carbon := MeshUtil.begin()
+
+	# Tapered nose and monocoque.  [z, x, half_width, bottom, top, exponent]
+	MeshUtil.loft(paint, [[-2.78, 0, 0.07, 0.24, 0.33, 2.5], [-2.25, 0, 0.13, 0.22, 0.43, 2.5], [-1.45, 0, 0.23, 0.18, 0.57, 3.0],
+		[-0.65, 0, 0.35, 0.14, 0.65, 3.5], [-0.35, 0, 0.38, 0.14, 0.68, 3.5]], 24)
+	# Cockpit side walls leave the driver visible.
+	for side in [-1.0, 1.0]:
+		MeshUtil.loft(paint, [[-0.36, side * 0.31, 0.08, 0.16, 0.70, 3.0], [0.15, side * 0.33, 0.08, 0.16, 0.66, 3.0], [0.42, side * 0.28, 0.08, 0.16, 0.68, 3.0]], 12)
+		# Undercut sidepods.
+		MeshUtil.loft(paint, [[-0.48, side * 0.54, 0.20, 0.30, 0.57, 4.0], [-0.05, side * 0.57, 0.26, 0.27, 0.59, 3.5],
+			[0.65, side * 0.50, 0.24, 0.17, 0.50, 3.0], [1.45, side * 0.34, 0.10, 0.17, 0.35, 2.5]], 18)
+		# Radiator inlet.
+		MeshUtil.box(carbon, Vector3(side * 0.55, 0.45, -0.50), Vector3(0.30, 0.16, 0.04))
+		# Mirrors.
+		MeshUtil.box(paint, Vector3(side * 0.55, 0.74, -0.42), Vector3(0.16, 0.08, 0.07))
+		MeshUtil.tube(carbon, [Vector3(side * 0.37, 0.66, -0.38), Vector3(side * 0.52, 0.72, -0.42)], 0.012)
+	# Engine cover and airbox.
+	MeshUtil.loft(paint, [[0.30, 0, 0.34, 0.16, 0.66, 3.0], [0.62, 0, 0.20, 0.18, 1.00, 2.2], [1.30, 0, 0.15, 0.22, 0.80, 2.2], [2.05, 0, 0.07, 0.28, 0.48, 2.0]], 20)
+	MeshUtil.box(carbon, Vector3(0, 0.90, 0.56), Vector3(0.20, 0.13, 0.08))
+	MeshUtil.box(paint, Vector3(0, 0.80, 1.35), Vector3(0.02, 0.24, 0.75))
+
+	# Floor, plank and diffuser.
+	MeshUtil.box(carbon, Vector3(0, 0.11, 0.25), Vector3(1.55, 0.04, 2.6))
+	MeshUtil.box(carbon, Vector3(0, 0.075, -0.3), Vector3(0.34, 0.03, 3.2))
+	for side in [-1.0, 1.0]:
+		MeshUtil.box(carbon, Vector3(side * 0.79, 0.17, 0.35), Vector3(0.03, 0.09, 2.1))
+	MeshUtil.box(carbon, Vector3(0, 0.20, 1.98), Vector3(1.0, 0.03, 0.55), Basis(Vector3.RIGHT, -0.22))
+	for i in range(-3, 4):
+		MeshUtil.box(carbon, Vector3(i * 0.16, 0.16, 2.02), Vector3(0.015, 0.17, 0.52), Basis(Vector3.RIGHT, -0.22))
+
+	# Multi-element front wing with endplates.
+	for side in [-1.0, 1.0]:
+		MeshUtil.box(carbon, Vector3(side * 0.52, 0.125, -2.82), Vector3(0.90, 0.022, 0.34), Basis(Vector3.UP, side * 0.07))
+		MeshUtil.box(paint, Vector3(side * 0.57, 0.19, -2.66), Vector3(0.80, 0.02, 0.24), Basis(Vector3.RIGHT, -0.20))
+		MeshUtil.box(paint, Vector3(side * 0.62, 0.26, -2.54), Vector3(0.70, 0.018, 0.17), Basis(Vector3.RIGHT, -0.38))
+		MeshUtil.box(paint, Vector3(side * 0.98, 0.22, -2.70), Vector3(0.028, 0.25, 0.56))
+		MeshUtil.tube(carbon, [Vector3(side * 0.07, 0.25, -2.62), Vector3(side * 0.09, 0.13, -2.80)], 0.018)
+		# Rear wing endplates.
+		MeshUtil.box(paint, Vector3(side * 0.53, 0.72, 2.26), Vector3(0.028, 0.56, 0.52))
+		MeshUtil.box(carbon, Vector3(side * 0.53, 0.36, 2.20), Vector3(0.024, 0.20, 0.22))
+	MeshUtil.box(carbon, Vector3(0, 0.84, 2.22), Vector3(1.04, 0.04, 0.34), Basis(Vector3.RIGHT, -0.18))
+	MeshUtil.box(carbon, Vector3(0, 0.47, 2.18), Vector3(1.02, 0.025, 0.18), Basis(Vector3.RIGHT, -0.2))
+	MeshUtil.box(carbon, Vector3(0, 0.62, 2.12), Vector3(0.05, 0.44, 0.16))
+
+	# Halo.
+	for side in [-1.0, 1.0]:
+		MeshUtil.tube(carbon, [Vector3(side * 0.33, 0.68, 0.42), Vector3(side * 0.34, 0.90, 0.10), Vector3(side * 0.26, 0.95, -0.28), Vector3(0, 0.93, -0.55)], 0.034)
+	MeshUtil.tube(carbon, [Vector3(0, 0.93, -0.55), Vector3(0, 0.63, -0.68)], 0.032)
+
+	# Suspension wishbones and push rods.
+	for side in [-1.0, 1.0]:
+		for z in [FRONT_Z - 0.28, FRONT_Z + 0.30]:
+			MeshUtil.tube(carbon, [Vector3(side * 0.18, 0.45, z), Vector3(side * 0.66, 0.44, FRONT_Z)], 0.016, 6)
+			MeshUtil.tube(carbon, [Vector3(side * 0.18, 0.22, z), Vector3(side * 0.66, 0.23, FRONT_Z)], 0.016, 6)
+		MeshUtil.tube(carbon, [Vector3(side * 0.64, 0.24, FRONT_Z), Vector3(side * 0.20, 0.52, FRONT_Z)], 0.018, 6)
+		for z in [REAR_Z - 0.40, REAR_Z + 0.22]:
+			MeshUtil.tube(carbon, [Vector3(side * 0.16, 0.44, z), Vector3(side * 0.60, 0.42, REAR_Z)], 0.02, 6)
+			MeshUtil.tube(carbon, [Vector3(side * 0.16, 0.22, z), Vector3(side * 0.60, 0.24, REAR_Z)], 0.02, 6)
+
+	# Driver arms and steering wheel.
+	var suit := MeshUtil.begin()
+	for side in [-1.0, 1.0]:
+		MeshUtil.tube(suit, [Vector3(side * 0.20, 0.55, 0.30), Vector3(side * 0.22, 0.58, -0.02), Vector3(side * 0.10, 0.66, -0.26)], 0.048)
+	MeshUtil.loft(suit, [[0.12, 0, 0.20, 0.30, 0.66, 2.5], [0.40, 0, 0.22, 0.30, 0.70, 2.5]], 14)
+	MeshUtil.box(carbon, Vector3(0, 0.66, -0.29), Vector3(0.26, 0.13, 0.035), Basis(Vector3.RIGHT, -0.25))
+
+	var flap := MeshUtil.begin()
+	MeshUtil.box(flap, Vector3(0, 0.0, 0.095), Vector3(1.04, 0.028, 0.19))
+
+	# Wheels: tyre, then rim with spokes.  Built for the +X side; mirrored by rotation.
+	var fronts := {}
+	for spec in [["front", 0.34], ["rear", 0.44]]:
+		var w: float = spec[1] * 0.5
+		var tyre := MeshUtil.begin()
+		MeshUtil.revolve(tyre, [Vector2(-w, 0.20), Vector2(-w, 0.27), Vector2(-w + 0.015, 0.315), Vector2(-w + 0.055, 0.34),
+			Vector2(w - 0.055, 0.34), Vector2(w - 0.015, 0.315), Vector2(w, 0.27), Vector2(w, 0.20)], 32)
+		var rim := MeshUtil.begin()
+		MeshUtil.revolve(rim, [Vector2(w - 0.06, 0.04), Vector2(w - 0.07, 0.17), Vector2(w - 0.01, 0.19), Vector2(w - 0.005, 0.205), Vector2(w - 0.03, 0.21), Vector2(-w + 0.02, 0.20)], 28)
+		MeshUtil.revolve(rim, [Vector2(w + 0.01, 0.0), Vector2(w - 0.005, 0.05), Vector2(w - 0.06, 0.06)], 14)
+		for s in 10:
+			var rot := Basis(Vector3.RIGHT, TAU * s / 10.0)
+			MeshUtil.box(rim, rot * Vector3(w - 0.04, 0.11, 0), Vector3(0.018, 0.14, 0.022), rot)
+		fronts[spec[0] + "_tyre"] = MeshUtil.commit(tyre)
+		fronts[spec[0] + "_rim"] = MeshUtil.commit(rim)
+
+	var led := MeshUtil.begin()
+	MeshUtil.box(led, Vector3(0, 0.36, 2.40), Vector3(0.12, 0.09, 0.05))
+
+	_cache = {
+		"paint": MeshUtil.commit(paint),
+		"carbon": MeshUtil.commit(carbon),
+		"suit": MeshUtil.commit(suit),
+		"flap": MeshUtil.commit(flap),
+		"led": MeshUtil.commit(led),
+	}
+	_cache.merge(fronts)

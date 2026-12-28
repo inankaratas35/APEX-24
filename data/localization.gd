@@ -1,0 +1,100 @@
+extends Node
+## Autoload "Loc". Turkish is the default language, English is selectable.
+
+signal language_changed
+
+var lang := "tr"
+
+const S := {
+	"solo": ["Tek Oyuncu Yarış", "Single Player Race"],
+	"multiplayer": ["Çok Oyunculu", "Multiplayer"],
+	"garage": ["Padok Garajı", "Paddock Garage"],
+	"settings": ["Ayarlar", "Settings"],
+	"quit": ["Çıkış", "Quit"],
+	"back": ["Geri", "Back"],
+	"start": ["Yarışı Başlat", "Start Race"],
+	"track": ["Pist", "Track"],
+	"laps": ["Tur Sayısı", "Laps"],
+	"weather": ["Hava", "Weather"],
+	"sunny": ["Güneşli", "Sunny"],
+	"overcast": ["Bulutlu", "Overcast"],
+	"rain": ["Sağanak Yağmur", "Heavy Rain"],
+	"dynamic": ["Değişken", "Dynamic"],
+	"night": ["Gece", "Night"],
+	"equal_perf": ["Eşit Performans", "Equal Performance"],
+	"ai_difficulty": ["Yapay Zeka Zorluğu", "AI Difficulty"],
+	"easy": ["Kolay", "Easy"],
+	"medium": ["Orta", "Medium"],
+	"hard": ["Zor", "Hard"],
+	"ai_fill": ["Boş Yerleri YZ ile Doldur", "Fill Empty Slots with AI"],
+	"driver": ["Pilot", "Driver"],
+	"team": ["Takım", "Team"],
+	"select": ["Seç", "Select"],
+	"selected": ["Seçildi", "Selected"],
+	"performance": ["Performans", "Performance"],
+	"graphics": ["Grafik Kalitesi", "Graphics Quality"],
+	"low": ["Düşük", "Low"],
+	"high": ["Yüksek", "High"],
+	"ultra": ["Ultra", "Ultra"],
+	"ssr": ["Ekran Uzayı Yansıma (SSR)", "Screen Space Reflections"],
+	"sdfgi": ["Global Aydınlatma (SDFGI)", "Global Illumination (SDFGI)"],
+	"trees": ["Ağaç Sayısı", "Tree Instances"],
+	"shadows": ["Gölge Kalitesi", "Shadow Quality"],
+	"clouds": ["Bulut Adımı", "Cloud Steps"],
+	"motion_blur": ["Hareket Bulanıklığı", "Motion Blur"],
+	"volume": ["Ses Düzeyi", "Volume"],
+	"language": ["Dil", "Language"],
+	"fullscreen": ["Tam Ekran", "Fullscreen"],
+	"resume": ["Devam Et", "Resume"],
+	"restart": ["Yeniden Başlat", "Restart"],
+	"main_menu": ["Ana Menü", "Main Menu"],
+	"paused": ["DURAKLATILDI", "PAUSED"],
+	"lap": ["TUR", "LAP"],
+	"gear": ["VİTES", "GEAR"],
+	"results": ["Yarış Sonuçları", "Race Results"],
+	"pos": ["Sıra", "Pos"],
+	"total_time": ["Toplam Süre", "Total Time"],
+	"best_lap": ["En İyi Tur", "Best Lap"],
+	"next_race": ["Sonraki Yarış", "Next Race"],
+	"to_lobby": ["Lobiye Dön", "Back to Lobby"],
+	"host": ["Oda Kur", "Host Room"],
+	"join": ["Odaya Katıl", "Join Room"],
+	"address": ["Adres (host:port)", "Address (host:port)"],
+	"port": ["Port", "Port"],
+	"ready": ["Hazır", "Ready"],
+	"not_ready": ["Hazır Değil", "Not Ready"],
+	"copy_address": ["Adresi Kopyala", "Copy Address"],
+	"copied": ["Adres kopyalandı", "Address copied"],
+	"how_connect": ["24 Kişi Nasıl Bağlanır?", "How Do 24 Players Connect?"],
+	"close": ["Kapat", "Close"],
+	"connecting": ["Bağlanılıyor...", "Connecting..."],
+	"connect_failed": ["Bağlantı kurulamadı", "Connection failed"],
+	"disconnected": ["Sunucu bağlantısı koptu", "Disconnected from host"],
+	"bad_address": ["Geçersiz adres. Örnek: 192.168.1.10:24240", "Invalid address. Example: 192.168.1.10:24240"],
+	"host_failed": ["Oda kurulamadı (port kullanımda olabilir)", "Could not host (port may be in use)"],
+	"waiting_host": ["Host yarışı başlatacak", "Waiting for the host to start"],
+	"not_all_ready": ["Herkes hazır değil", "Not everyone is ready"],
+	"players": ["Oyuncular", "Players"],
+	"taken": ["Dolu", "Taken"],
+	"ai": ["YZ", "AI"],
+	"update_available": ["Yeni sürüm mevcut: %s", "Update available: %s"],
+	"up_to_date": ["Sürüm güncel", "You are up to date"],
+	"download": ["İndir", "Download"],
+	"finished": ["DAMALI BAYRAK", "CHEQUERED FLAG"],
+	"wrong_way": ["TERS YÖN", "WRONG WAY"],
+	"final_lap": ["SON TUR", "FINAL LAP"],
+	"drs_ready": ["DRS HAZIR", "DRS READY"],
+	"controls": ["W/S gaz-fren · A/D direksiyon · SPACE DRS · SHIFT ERS · C kamera · T zaman kulesi · R pite/sıfırla · ESC menü", "W/S throttle-brake · A/D steer · SPACE DRS · SHIFT ERS · C camera · T timing tower · R reset · ESC menu"],
+	"playit": [
+		"1) HOST: playit.gg adresinden ücretsiz programı indirip çalıştırın, hesabınızla eşleştirin.\n2) HOST: Panelde 'Add Tunnel' ile bir UDP tüneli açın; yerel port olarak oyundaki portu (varsayılan 24240) yazın.\n3) Playit'in verdiği adresi (ör. ornek.gl.at.ply.gg:12345) arkadaşlarınıza gönderin. Onlar 'Odaya Katıl' alanına yapıştırsın.\n\nAlternatif: Radmin VPN ile aynı sanal ağa girip host'un VPN IP'sini kullanın (ör. 26.x.x.x:24240). Aynı evdeyseniz yerel IP yeterlidir.",
+		"1) HOST: download the free agent from playit.gg, run it and link it to your account.\n2) HOST: press 'Add Tunnel', create a UDP tunnel and enter the game port (default 24240) as the local port.\n3) Send the address Playit gives you (e.g. example.gl.at.ply.gg:12345) to your friends. They paste it into 'Join Room'.\n\nAlternative: join the same Radmin VPN network and use the host's VPN IP (e.g. 26.x.x.x:24240). On the same LAN the local IP is enough."],
+}
+
+func t(key: String) -> String:
+	if not S.has(key):
+		return key
+	return S[key][0 if lang == "tr" else 1]
+
+func set_language(code: String) -> void:
+	lang = "en" if code == "en" else "tr"
+	language_changed.emit()
