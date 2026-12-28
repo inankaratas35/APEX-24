@@ -12,10 +12,10 @@ numpy/scipy/pyyaml in `<scratchpad>/venv/`. Commit after each phase: `feat(v2-ph
 - [x] assist settings UI, assists replicated to host (scripts/input/input_flags.gd)
 - [x] handling test green, AI retuned (24/24 finish on 10 tracks dry+rain), commit
 ## Phase 2 — Audio
-- [ ] CC0 search + licence decision
-- [ ] tools/generate_audio.py → assets/audio/*.wav (6 RPM bands x on/off + SFX)
-- [ ] multi-layer audio controller, buses, mixer sliders, cockpit EQ
-- [ ] audio integrity test, commit
+- [x] CC0 search: only CC0 loops found are pitch-shifted road-car start-up sound; Commons F1 clip is CC BY-SA → synthesise
+- [x] tools/generate_audio.py → assets/audio/*.wav (34 files), tools/validate_audio.py passes
+- [x] scripts/audio/audio_bank.gd + race_audio.gd, buses, 4 mixer sliders, cockpit EQ (audio_synth.gd removed)
+- [x] tools/audio_runtime_test.tscn passes (mix captured from master bus), commit
 ## Phase 3 — Damage
 - [ ] DamageSystem zones + impacts + mechanical effects
 - [ ] visuals (breakable wings, debris, sparks, smoke), HUD wireframe, lobby setting, net sync

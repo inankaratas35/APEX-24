@@ -12,7 +12,7 @@ var ais: Array = []              # AIDriverController or null, parallel to cars
 var peers: Array[int] = []
 var local_index := 0
 var rig: CameraRig
-var audio: AudioSynth
+var audio: RaceAudio
 var driver_input: DriverInput
 var weather_fx: WeatherFx
 var hud: CanvasLayer
@@ -34,6 +34,7 @@ var _render_time := 0.0
 var _reset_cooldown := 0.0
 var _end_delay := 0.0
 var _closed := false
+var _scrape := 0.0
 
 func _ready() -> void:
 	visuals = DisplayServer.get_name() != "headless"
@@ -80,11 +81,10 @@ func _ready() -> void:
 	add_child(rig)
 	rig.set_target(cars[local_index])
 	rig.update_camera(1.0)
-	audio = AudioSynth.new()
+	audio = RaceAudio.new()
 	add_child(audio)
-	cars[local_index].shifted.connect(func(up: bool) -> void:
-		if not up:
-			audio.pop())
+	cars[local_index].shifted.connect(audio.shift)
+	cars[local_index].impacted.connect(func(hit: float, _local: Vector2) -> void: audio.impact(hit))
 	weather_fx = WeatherFx.new()
 	add_child(weather_fx)
 	hud = HUD.new()
@@ -99,6 +99,9 @@ func _ready() -> void:
 		Net.report_loaded()
 	else:
 		director.start_lights()
+
+func _exit_tree() -> void:
+	AudioBank.set_cockpit(false)
 
 func local_car() -> FormulaCarController:
 	return cars[local_index]
@@ -364,7 +367,7 @@ func _show_lights(n: int) -> void:
 		track.start_lamps[i].emission_energy_multiplier = 7.0 if i < n else 0.0
 	hud.set_lights(n)
 	if n > 0:
-		audio.beep(520.0, 0.18)
+		audio.play("start_light", -6.0)
 
 func _on_lights(n: int) -> void:
 	if director.state == "lights":
@@ -374,7 +377,7 @@ func _on_lights(n: int) -> void:
 func _on_go() -> void:
 	_show_lights(0)
 	hud.lights_out()
-	audio.beep(1040.0, 0.45)
+	audio.play("start_go", -5.0)
 	if authority:
 		Net.broadcast_event({"type": "go"})
 
@@ -414,20 +417,25 @@ func _process(delta: float) -> void:
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
 	var sheltered := track.in_tunnel(me.s)
 	weather_fx.update_weather(rig.camera, 0.0 if sheltered else env.rain)
-	audio.active = not get_tree().paused
+	_update_audio(me, delta, sheltered)
+	hud.refresh(delta)
+
+func _update_audio(me: FormulaCarController, delta: float, sheltered: bool) -> void:
+	var moving := me.speed() > 8.0
 	audio.rpm = me.rpm
 	audio.throttle = me.throttle
 	audio.speed = me.speed()
 	audio.rain = 0.0 if sheltered else env.rain
-	audio.kerb = 1.0 if me.on_kerb and me.speed() > 8.0 else (0.5 if me.off_track and me.speed() > 8.0 else 0.0)
-	audio.screech = 1.0 if me.lockup or absf(me.vy) > 4.5 else 0.0
-	var nearest := 1.0e9
-	for car in cars:
-		if car == me:
-			continue
-		var d: float = car.global_position.distance_to(me.global_position)
-		if d < nearest:
-			nearest = d
-			audio.rival_rpm = car.rpm
-	audio.rival_gain = clampf(1.0 - nearest / 45.0, 0.0, 1.0)
-	hud.refresh(delta)
+	audio.kerb = (1.0 if me.on_kerb else (0.45 if me.off_track else 0.0)) if moving else 0.0
+	var sliding := clampf((absf(me.slip_angle_rear) - 0.07) * 9.0, 0.0, 1.0)
+	sliding = maxf(sliding, clampf((absf(me.slip_angle_front) - 0.11) * 8.0, 0.0, 1.0))
+	if me.lockup or me.wheelspin:
+		sliding = 1.0
+	var dry := 1.0 - me.wetness * 0.75
+	audio.squeal = sliding * dry if me.speed() > 4.0 else 0.0
+	audio.scrub = clampf((absf(me.lat_accel) - 14.0) / 30.0, 0.0, 1.0) * dry
+	_scrape = 1.0 if me.wall_hit > 0.0 else maxf(_scrape - delta * 3.0, 0.0)
+	audio.scrape = _scrape if moving else 0.0
+	AudioBank.set_cockpit(rig.mode == 2)
+	audio.update(delta)
+	audio.update_rivals(cars, me)

@@ -14,7 +14,11 @@ const PRESETS: Array[Dictionary] = [
 
 var preset := 2
 var gfx: Dictionary = PRESETS[2].duplicate()
+# Mixer levels, 0..1.
 var volume := 0.8
+var volume_engine := 0.85
+var volume_effects := 0.9
+var volume_weather := 0.7
 var fullscreen := false
 var last_address := ""
 var driver_index := 0
@@ -27,6 +31,10 @@ var vibration := true
 func _ready() -> void:
 	_setup_input()
 	load_settings()
+	apply_audio()
+
+func apply_audio() -> void:
+	AudioBank.apply_mix(volume, volume_engine, volume_effects, volume_weather)
 
 func load_settings() -> void:
 	var c := ConfigFile.new()
@@ -37,6 +45,9 @@ func load_settings() -> void:
 	for k in gfx.keys():
 		gfx[k] = c.get_value("gfx", k, gfx[k])
 	volume = float(c.get_value("game", "volume", volume))
+	volume_engine = float(c.get_value("audio", "engine", volume_engine))
+	volume_effects = float(c.get_value("audio", "effects", volume_effects))
+	volume_weather = float(c.get_value("audio", "weather", volume_weather))
 	fullscreen = bool(c.get_value("game", "fullscreen", fullscreen))
 	last_address = String(c.get_value("game", "last_address", last_address))
 	traction = clampi(int(c.get_value("assists", "traction", traction)), 0, 2)
@@ -55,6 +66,9 @@ func save_settings() -> void:
 	for k in gfx.keys():
 		c.set_value("gfx", k, gfx[k])
 	c.set_value("game", "volume", volume)
+	c.set_value("audio", "engine", volume_engine)
+	c.set_value("audio", "effects", volume_effects)
+	c.set_value("audio", "weather", volume_weather)
 	c.set_value("game", "fullscreen", fullscreen)
 	c.set_value("game", "last_address", last_address)
 	c.set_value("game", "driver", driver_index)

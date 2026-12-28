@@ -33,6 +33,7 @@ func _build() -> void:
 	v.add_child(tabs)
 	_graphics_tab(_page(tabs, "tab_graphics"))
 	_driving_tab(_page(tabs, "tab_driving"))
+	_audio_tab(_page(tabs, "tab_audio"))
 	_general_tab(_page(tabs, "tab_general"))
 	tabs.current_tab = _tab
 	tabs.tab_changed.connect(func(i: int) -> void: _tab = i)
@@ -75,15 +76,20 @@ func _driving_tab(v: VBoxContainer) -> void:
 	v.add_child(UiKit.note(Loc.t("assist_hint"), 600, 15))
 	v.add_child(UiKit.note(Loc.t("controls"), 600, 13))
 
+func _audio_tab(v: VBoxContainer) -> void:
+	for entry in [["volume", "volume"], ["vol_engine", "volume_engine"], ["vol_effects", "volume_effects"], ["vol_weather", "volume_weather"]]:
+		var property: String = entry[1]
+		var slider := HSlider.new()
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = Settings.get(property)
+		slider.value_changed.connect(func(value: float) -> void:
+			Settings.set(property, value)
+			Settings.apply_audio()
+			Settings.save_settings())
+		v.add_child(UiKit.row(Loc.t(entry[0]), slider))
+
 func _general_tab(v: VBoxContainer) -> void:
-	var slider := HSlider.new()
-	slider.max_value = 1.0
-	slider.step = 0.05
-	slider.value = Settings.volume
-	slider.value_changed.connect(func(value: float) -> void:
-		Settings.volume = value
-		Settings.save_settings())
-	v.add_child(UiKit.row(Loc.t("volume"), slider))
 	v.add_child(UiKit.row(Loc.t("language"), UiKit.option(["Türkçe", "English"], 0 if Loc.lang == "tr" else 1, func(i: int) -> void:
 		Loc.set_language("tr" if i == 0 else "en")
 		Settings.save_settings()

@@ -20,6 +20,7 @@ func _ready() -> void:
 	camera.near = 0.12
 	camera.far = 2600.0
 	add_child(camera)
+	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_IDLE_STEP
 	camera.make_current()
 	var layer := CanvasLayer.new()
 	layer.layer = 0
