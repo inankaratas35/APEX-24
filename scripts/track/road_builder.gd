@@ -1,0 +1,237 @@
+class_name RoadBuilder
+extends Node3D
+## Visual meshes for the racing surface and everything attached to it.
+
+const ASPHALT := preload("res://shaders/asphalt.gdshader")
+const KERB_SHADER := preload("res://shaders/kerb.gdshader")
+const CHUNK := 40
+
+var t: TrackGenerator
+
+static func flat_material(color: Color, rough: float = 0.9, metal: float = 0.0, emission: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	if emission > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = emission
+	return m
+
+func _add(st: SurfaceTool, material: Material, tangents: bool = true, shadows: bool = false) -> void:
+	var mesh := MeshUtil.commit(st, material, tangents)
+	if mesh.get_surface_count() == 0:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+	add_child(mi)
+
+func _edge(i: int, d: float, lift: float) -> Vector3:
+	var across := clampf(d, -t.half_width - 2.0, t.half_width + 2.0)
+	return t.pos[i] + t.right[i] * d + Vector3.UP * (across * tan(t.bank[i]) + lift)
+
+## Ribbon between two lateral offsets for samples [from, to).
+func _ribbon(st: SurfaceTool, from: int, to: int, d0: Callable, d1: Callable, lift: float) -> void:
+	for i in range(from, to):
+		var j := (i + 1) % t.count
+		var a: float = d0.call(i)
+		var b: float = d1.call(i)
+		var c: float = d1.call(j)
+		var d: float = d0.call(j)
+		if absf(b - a) < 0.05 and absf(c - d) < 0.05:
+			continue
+		var v0 := i * t.step
+		var v1 := (i + 1) * t.step
+		MeshUtil.quad(st, [_edge(i, a, lift), _edge(i, b, lift), _edge(j, c, lift), _edge(j, d, lift)],
+			[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(a, v0), Vector2(b, v0), Vector2(c, v1), Vector2(d, v1)])
+
+func build(track: TrackGenerator) -> void:
+	t = track
+	var asphalt := ShaderMaterial.new()
+	asphalt.shader = ASPHALT
+	asphalt.set_shader_parameter("grain_normal", TextureFactory.normal_map("asphalt"))
+	asphalt.set_shader_parameter("ripple_normal", TextureFactory.normal_map("ripple"))
+	asphalt.set_shader_parameter("half_width", t.half_width)
+	var kerb := ShaderMaterial.new()
+	kerb.shader = KERB_SHADER
+	kerb.set_shader_parameter("paint_normal", TextureFactory.normal_map("kerb"))
+	var street: bool = t.data["biome"] == "coast" or t.data["biome"] == "city"
+	var sandy: bool = t.data["biome"] == "desert" or t.data["biome"] == "canyon"
+	var grass := flat_material(Color(0.62, 0.46, 0.26) if sandy else Color(0.10, 0.22, 0.07))
+	var gravel := flat_material(Color(0.46, 0.39, 0.28))
+	var tarmac := flat_material(Color(0.09, 0.09, 0.10), 0.7)
+	var wall := flat_material(Color(0.72, 0.73, 0.76), 0.55, 0.3)
+	var wall_trim := flat_material(Color(0.75, 0.05, 0.05), 0.5)
+	var hw := t.half_width
+
+	var from := 0
+	while from < t.count:
+		var to := mini(from + CHUNK, t.count)
+		var road := MeshUtil.begin()
+		for seg in 4:
+			var x0 := -hw + hw * 0.5 * seg
+			var x1 := x0 + hw * 0.5
+			_ribbon(road, from, to, func(_i: int) -> float: return x0, func(_i: int) -> float: return x1, 0.0)
+		_add(road, asphalt)
+
+		var kerbs := MeshUtil.begin()
+		var run_gravel := MeshUtil.begin()
+		var run_grass := MeshUtil.begin()
+		var walls := MeshUtil.begin()
+		var trim := MeshUtil.begin()
+		for side in [-1.0, 1.0]:
+			var walls_arr := t.wall_left if side < 0.0 else t.wall_right
+			var is_corner := func(i: int) -> bool: return absf(t.curvature[i]) > 0.0045
+			var kerb_out := func(i: int) -> float: return side * minf(hw + (TrackGenerator.KERB if is_corner.call(i) else 0.0), walls_arr[i])
+			var edge := func(_i: int) -> float: return side * hw
+			var outer := func(i: int) -> float: return side * walls_arr[i]
+			if side < 0.0:
+				_ribbon(kerbs, from, to, kerb_out, edge, 0.02)
+			else:
+				_ribbon(kerbs, from, to, edge, kerb_out, 0.02)
+			# Gravel traps on the outside of corners, grass or tarmac elsewhere.
+			for i in range(from, to):
+				var outside: bool = is_corner.call(i) and t.curvature[i] * side > 0.0
+				var target: SurfaceTool = run_gravel if outside else run_grass
+				if side < 0.0:
+					_ribbon(target, i, i + 1, outer, kerb_out, -0.02)
+				else:
+					_ribbon(target, i, i + 1, kerb_out, outer, -0.02)
+				var j := (i + 1) % t.count
+				var a := _edge(i, side * walls_arr[i], -0.1)
+				var b := _edge(j, side * walls_arr[j], -0.1)
+				var inward: Vector3 = -t.right[i] * side
+				MeshUtil.flat_quad(walls, [a, b, b + Vector3.UP * 1.0, a + Vector3.UP * 1.0], inward)
+				MeshUtil.flat_quad(trim, [a + Vector3.UP * 1.0, b + Vector3.UP * 1.0, b + Vector3.UP * 1.22, a + Vector3.UP * 1.22], inward)
+		var wall_two := wall.duplicate() as StandardMaterial3D
+		wall_two.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var trim_two := wall_trim.duplicate() as StandardMaterial3D
+		trim_two.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_add(kerbs, kerb)
+		_add(run_gravel, tarmac if street else gravel)
+		_add(run_grass, tarmac if street else grass)
+		_add(walls, wall_two)
+		_add(trim, trim_two)
+		from = to
+	_build_markings()
+	_build_start_gantry()
+	_build_pit_lane()
+
+func _box(center: Vector3, size: Vector3, yaw: float, material: Material, shadows: bool = true) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = material
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = center
+	mi.rotation.y = yaw
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+func _text(text: String, position_value: Vector3, yaw: float, pixel: float, color: Color) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 128
+	l.pixel_size = pixel
+	l.modulate = color
+	l.outline_size = 0
+	l.position = position_value
+	l.rotation.y = yaw
+	l.double_sided = false
+	add_child(l)
+
+func _build_markings() -> void:
+	var white := flat_material(Color(0.92, 0.92, 0.92), 0.5)
+	var black := flat_material(Color(0.03, 0.03, 0.03), 0.5)
+	var cols := int(t.half_width * 2.0)
+	for row in 2:
+		for c in cols:
+			var d := -t.half_width + c + 0.5
+			_box(t.point_at(row * 1.0, d) + Vector3.UP * 0.015, Vector3(1.0, 0.01, 1.0), t.yaw_at(0.0), white if (row + c) % 2 == 0 else black, false)
+	for slot in 24:
+		var g := t.grid_slot(slot)
+		var fwd := Basis(Vector3.UP, g["yaw"]) * Vector3.FORWARD
+		_box(g["pos"] + fwd * 3.2 + Vector3.UP * 0.012, Vector3(2.4, 0.01, 0.18), g["yaw"], white, false)
+	var green := flat_material(Color(0.05, 0.8, 0.3), 0.4, 0.0, 1.4)
+	for zone in t.drs_zones:
+		var s: float = zone[0]
+		var yaw := t.yaw_at(s)
+		var at := t.point_at(s, t.half_width + 1.6)
+		_box(at + Vector3.UP * 1.6, Vector3(1.6, 0.7, 0.1), yaw, green)
+		_text("DRS", at + Vector3.UP * 1.6 + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.07), yaw, 0.004, Color.BLACK)
+	# Checkpoint posts.
+	var post := flat_material(Color(1.0, 0.75, 0.05), 0.5, 0.0, 0.6)
+	for k in range(1, TrackGenerator.CHECKPOINTS):
+		var s := t.length * k / TrackGenerator.CHECKPOINTS
+		for side in [-1.0, 1.0]:
+			_box(t.point_at(s, side * (t.half_width + 1.4)) + Vector3.UP * 0.5, Vector3(0.12, 1.0, 0.12), t.yaw_at(s), post, false)
+
+func _gantry(s: float, title: String, color: Color) -> Vector3:
+	var yaw := t.yaw_at(s)
+	var basis := Basis(Vector3.UP, yaw)
+	var steel := flat_material(Color(0.12, 0.12, 0.14), 0.4, 0.8)
+	var centre := t.point_at(s)
+	var span := t.half_width + 1.8
+	for side in [-1.0, 1.0]:
+		_box(centre + basis * Vector3(side * span, 3.5, 0), Vector3(0.4, 7.0, 0.4), yaw, steel)
+	_box(centre + Vector3.UP * 7.2, Vector3(span * 2.0 + 0.4, 1.3, 0.5), yaw, flat_material(color, 0.6))
+	_text(title, centre + Vector3.UP * 7.2 + basis * Vector3(0, 0, 0.27), yaw, 0.0075, Color.WHITE)
+	return centre
+
+func _build_start_gantry() -> void:
+	var yaw := t.yaw_at(0.0)
+	var basis := Basis(Vector3.UP, yaw)
+	var centre := _gantry(0.0, "APEX 24 · " + String(t.data["name"]).to_upper(), Color(0.55, 0.02, 0.04))
+	var housing := flat_material(Color(0.02, 0.02, 0.02), 0.8)
+	for i in 5:
+		var x := (i - 2) * 1.1
+		_box(centre + basis * Vector3(x, 5.9, 0.1), Vector3(0.8, 1.1, 0.4), yaw, housing)
+		var lamp := StandardMaterial3D.new()
+		lamp.albedo_color = Color(0.15, 0.0, 0.0)
+		lamp.emission_enabled = true
+		lamp.emission = Color(1.0, 0.03, 0.02)
+		lamp.emission_energy_multiplier = 0.0
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.3
+		sphere.height = 0.6
+		sphere.material = lamp
+		var mi := MeshInstance3D.new()
+		mi.mesh = sphere
+		mi.position = centre + basis * Vector3(x, 5.9, 0.32)
+		add_child(mi)
+		t.start_lamps.append(lamp)
+	var sponsors := ["VELOCE OIL", "PETRONIX", "ZAP ENERGY", "CHROMA"]
+	for k in 4:
+		var s := t.length * (0.2 + 0.2 * k)
+		if not t.in_tunnel(s):
+			_gantry(s, sponsors[k], Color.from_hsv(0.13 + 0.22 * k, 0.8, 0.35))
+
+func _build_pit_lane() -> void:
+	var asphalt := flat_material(Color(0.07, 0.07, 0.08), 0.75)
+	var yellow := flat_material(Color(0.95, 0.8, 0.05), 0.5)
+	var roof := flat_material(Color(0.14, 0.15, 0.18), 0.5, 0.4)
+	var first := t.length - 140.0
+	var s := first
+	var k := 0
+	while s < t.length + 30.0:
+		var i := t.index_at(s)
+		var yaw := t.yaw_at(s)
+		var basis := Basis(Vector3.UP, yaw)
+		var wall := t.wall_left[i]
+		var lane := t.point_at(s, -(wall + 4.0))
+		lane.y = t.pos[i].y
+		if t.clearance(lane, t.half_width + 6.0) > t.half_width + 3.0:
+			_box(lane + Vector3.UP * -0.03, Vector3(6.5, 0.04, 8.2), yaw, asphalt, false)
+			_box(lane + basis * Vector3(3.0, 0.0, 0.0), Vector3(0.15, 0.02, 8.2), yaw, yellow, false)
+			var team: Dictionary = RosterData.TEAMS[k % 12]
+			var garage := lane + basis * Vector3(-7.0, 0, 0)
+			if t.clearance(garage, t.half_width + 9.0) > t.half_width + 6.0:
+				_box(garage + Vector3.UP * 2.0, Vector3(6.0, 4.0, 7.6), yaw, roof)
+				_box(garage + basis * Vector3(3.05, 3.3, 0), Vector3(0.1, 0.9, 7.6), yaw, flat_material(team["primary"], 0.5, 0.0, 0.25))
+				_text(String(team["name"]).to_upper(), garage + basis * Vector3(3.12, 3.3, 0), yaw + PI * 0.5, 0.005, Color.WHITE)
+				k += 1
+		s += 8.0

@@ -1,0 +1,276 @@
+class_name TrackGenerator
+extends Node3D
+## Path3D spline -> sampled centreline, banked road, kerbs, runoff, barriers, grid,
+## checkpoints, DRS zones, racing line and speed profile.  Gameplay code queries the
+## sampled data, so the same class works headless (build(..., false)).
+
+const STEP := 3.0
+const KERB := 1.2
+const CHECKPOINTS := 16
+const HASH_CELL := 24.0
+
+var data: Dictionary = {}
+var path: Path3D
+var count := 0
+var length := 0.0
+var step := STEP
+var half_width := 7.0
+var pos := PackedVector3Array()
+var tangent := PackedVector3Array()
+var right := PackedVector3Array()
+var bank := PackedFloat32Array()
+var curvature := PackedFloat32Array()   # signed, positive = left turn
+var wall_left := PackedFloat32Array()
+var wall_right := PackedFloat32Array()
+var line := PackedFloat32Array()        # racing line lateral offset, positive = right
+var line_speed := PackedFloat32Array()
+var drs_zones: Array = []               # [start_s, end_s]
+var tunnel_range: Array = []
+var bounds := AABB()
+var start_lamps: Array[StandardMaterial3D] = []
+var _hash: Dictionary = {}
+
+func build(track_index: int, visuals: bool = true) -> void:
+	data = TracksData.get_track(track_index)
+	half_width = float(data["width"]) * 0.5
+	_sample_spline()
+	_compute_frames()
+	_build_hash()
+	_compute_walls()
+	_compute_racing_line()
+	compute_speed_profile(1.0)
+	_find_drs_zones()
+	if data.has("tunnel"):
+		tunnel_range = [float(data["tunnel"][0]) * length, float(data["tunnel"][1]) * length]
+	if visuals:
+		var road := RoadBuilder.new()
+		add_child(road)
+		road.build(self)
+		var scenery := SceneryBuilder.new()
+		add_child(scenery)
+		scenery.build(self)
+
+func _sample_spline() -> void:
+	var points: Array = data["points"]
+	var n := points.size()
+	var curve := Curve3D.new()
+	curve.bake_interval = 1.0
+	for i in n + 1:
+		var p: Vector3 = points[i % n]
+		var prev: Vector3 = points[(i - 1 + n) % n]
+		var next: Vector3 = points[(i + 1) % n]
+		var dir := (next - prev).normalized()
+		curve.add_point(p, -dir * p.distance_to(prev) / 3.0, dir * p.distance_to(next) / 3.0)
+	path = Path3D.new()
+	path.curve = curve
+	add_child(path)
+	length = curve.get_baked_length()
+	count = int(length / STEP)
+	step = length / count
+	pos.resize(count)
+	for i in count:
+		pos[i] = curve.sample_baked(i * step, true)
+	bounds = AABB(pos[0], Vector3.ZERO)
+	for p in pos:
+		bounds = bounds.expand(p)
+
+func _compute_frames() -> void:
+	tangent.resize(count)
+	right.resize(count)
+	bank.resize(count)
+	curvature.resize(count)
+	for i in count:
+		tangent[i] = (pos[(i + 1) % count] - pos[(i - 1 + count) % count]).normalized()
+		right[i] = tangent[i].cross(Vector3.UP).normalized()
+	var raw := PackedFloat32Array()
+	raw.resize(count)
+	for i in count:
+		var a := tangent[(i - 1 + count) % count]
+		var b := tangent[(i + 1) % count]
+		raw[i] = Vector2(a.x, -a.z).angle_to(Vector2(b.x, -b.z)) / (2.0 * step)
+	for i in count:
+		var sum := 0.0
+		for k in range(-4, 5):
+			sum += raw[(i + k + count) % count]
+		curvature[i] = sum / 9.0
+		bank[i] = atan(float(data["bank"]) * clampf(curvature[i] * 70.0, -1.0, 1.0))
+
+func _cell(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / HASH_CELL), floori(p.z / HASH_CELL))
+
+func _build_hash() -> void:
+	_hash.clear()
+	for i in count:
+		var c := _cell(pos[i])
+		if not _hash.has(c):
+			_hash[c] = []
+		_hash[c].append(i)
+
+## Indices of samples in the cells within `radius` of p.
+func samples_near(p: Vector3, radius: float) -> Array:
+	var out: Array = []
+	var c := _cell(p)
+	var r := ceili(radius / HASH_CELL)
+	for x in range(c.x - r, c.x + r + 1):
+		for z in range(c.y - r, c.y + r + 1):
+			var key := Vector2i(x, z)
+			if _hash.has(key):
+				out.append_array(_hash[key])
+	return out
+
+func arc_distance(i: int, j: int) -> float:
+	var d := absi(i - j)
+	return mini(d, count - d) * step
+
+## Distance from p to the nearest centreline sample (XZ), INF if beyond radius.
+func clearance(p: Vector3, radius: float) -> float:
+	var best := INF
+	for i in samples_near(p, radius):
+		best = minf(best, Vector2(p.x - pos[i].x, p.z - pos[i].z).length())
+	return best
+
+func _runoff_width() -> float:
+	return 2.0 if data["biome"] == "coast" or data["biome"] == "city" else 9.0
+
+func _compute_walls() -> void:
+	wall_left.resize(count)
+	wall_right.resize(count)
+	var run := _runoff_width()
+	for i in count:
+		for side in [-1.0, 1.0]:
+			var w: float = half_width + run
+			# Inside of a tight corner: never let the offset fold past the turn centre.
+			var k := curvature[i]
+			if k * side < 0.0 and absf(k) > 0.001:
+				w = minf(w, maxf(half_width + 0.9, 0.85 / absf(k)))
+			# Never let a wall reach into another part of the lap.
+			while w > half_width + 0.9:
+				var probe: Vector3 = pos[i] + right[i] * side * w
+				var blocked := false
+				for j in samples_near(probe, half_width + 2.0):
+					if arc_distance(i, j) > 70.0 and absf(pos[j].y - pos[i].y) < 5.0 \
+							and Vector2(probe.x - pos[j].x, probe.z - pos[j].z).length() < half_width + 1.0:
+						blocked = true
+						break
+				if not blocked:
+					break
+				w -= 0.8
+			if side < 0.0:
+				wall_left[i] = w
+			else:
+				wall_right[i] = w
+
+func _compute_racing_line() -> void:
+	line.resize(count)
+	line.fill(0.0)
+	var limit := half_width - 1.5
+	var span := 5
+	for it in 160:
+		for i in count:
+			var a := (i - span + count) % count
+			var b := (i + span) % count
+			var mid := (pos[a] + right[a] * line[a] + pos[b] + right[b] * line[b]) * 0.5
+			var target := (mid - pos[i]).dot(right[i])
+			line[i] = clampf(lerpf(line[i], target, 0.7), -limit, limit)
+		if it == 100:
+			span = 2
+
+## Maximum speed at every sample given a grip factor (1 dry, about 0.7 wet).
+func compute_speed_profile(grip: float) -> void:
+	line_speed.resize(count)
+	var pts := PackedVector3Array()
+	pts.resize(count)
+	for i in count:
+		pts[i] = pos[i] + right[i] * line[i]
+	for i in count:
+		var a := pts[(i - 4 + count) % count]
+		var b := pts[i]
+		var c := pts[(i + 4) % count]
+		var ab := Vector2(b.x - a.x, b.z - a.z)
+		var bc := Vector2(c.x - b.x, c.z - b.z)
+		var k := absf(ab.angle_to(bc)) / maxf((ab.length() + bc.length()) * 0.5, 0.1)
+		var mu := 1.55 * grip
+		var denom := k - mu * 0.0022
+		line_speed[i] = 98.0 if denom <= 0.0001 else minf(98.0, sqrt(mu * 9.8 / denom))
+	var decel := 24.0 * grip
+	for lap in 2:
+		for n in count:
+			var i := count - 1 - n
+			var next := line_speed[(i + 1) % count]
+			line_speed[i] = minf(line_speed[i], sqrt(next * next + 2.0 * decel * step))
+
+func _find_drs_zones() -> void:
+	drs_zones.clear()
+	var runs: Array = []
+	var start := -1
+	for i in count + 1:
+		var straight := i < count and absf(curvature[i]) < 0.0025
+		if straight and start < 0:
+			start = i
+		elif not straight and start >= 0:
+			if (i - start) * step > 110.0:
+				runs.append([start * step + 25.0, i * step - 10.0])
+			start = -1
+	runs.sort_custom(func(a: Array, b: Array) -> bool: return a[1] - a[0] > b[1] - b[0])
+	drs_zones = runs.slice(0, 3)
+
+func in_drs_zone(s: float) -> bool:
+	for z in drs_zones:
+		if s >= z[0] and s <= z[1]:
+			return true
+	return false
+
+func in_tunnel(s: float) -> bool:
+	return tunnel_range.size() == 2 and s >= tunnel_range[0] and s <= tunnel_range[1]
+
+func index_at(s: float) -> int:
+	return int(fposmod(s, length) / step) % count
+
+## Index of the nearest sample, searching around `hint` (global search when hint < 0).
+func nearest_index(p: Vector3, hint: int) -> int:
+	var best := 0
+	var best_d := INF
+	if hint < 0:
+		for i in count:
+			var d := p.distance_squared_to(pos[i])
+			if d < best_d:
+				best_d = d
+				best = i
+		return best
+	for k in range(-8, 9):
+		var i := (hint + k + count) % count
+		var d := p.distance_squared_to(pos[i])
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+func lateral(p: Vector3, i: int) -> float:
+	return (p - pos[i]).dot(right[i])
+
+func progress_of(p: Vector3, i: int) -> float:
+	return fposmod(i * step + (p - pos[i]).dot(tangent[i]), length)
+
+## Analytic downward ray: surface height under p, using the frame of sample i.
+func surface_height(p: Vector3, i: int) -> float:
+	var rel := p - pos[i]
+	var along := rel.dot(tangent[i])
+	var across := clampf(rel.dot(right[i]), -half_width - 2.0, half_width + 2.0)
+	return pos[i].y + along * tangent[i].y + across * tan(bank[i])
+
+## Point on the road at arc length s with lateral offset d.
+func point_at(s: float, d: float = 0.0) -> Vector3:
+	var f := fposmod(s, length) / step
+	var i := int(f) % count
+	var p := pos[i].lerp(pos[(i + 1) % count], f - floorf(f))
+	return p + right[i] * d + Vector3.UP * (clampf(d, -half_width - 2.0, half_width + 2.0) * tan(bank[i]))
+
+func yaw_at(s: float) -> float:
+	var t := tangent[index_at(s)]
+	return atan2(-t.x, -t.z)
+
+## Grid slot 0 is pole position.  Returns {pos, yaw, s}.
+func grid_slot(slot: int) -> Dictionary:
+	var s := length - 9.0 - slot * 5.6
+	var d := -half_width * 0.45 if slot % 2 == 0 else half_width * 0.45
+	return {"pos": point_at(s, d), "yaw": yaw_at(s), "s": s}
