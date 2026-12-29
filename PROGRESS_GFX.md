@@ -8,7 +8,7 @@ Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.
 
 - [x] 0. Blender 5.2.6 LTS: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe (SHA-256 doğrulandı, .glb Godot'ta açıldı)
 - [x] 1. Gerçekçi kazalar
-- [ ] 2. Kamera (T-cam varsayılan)
+- [x] 2. Kamera (T-cam varsayılan)
 - [ ] 3. Araç modeli
 - [ ] 4. HUD
 - [ ] 5. Işık, gökyüzü, renk
@@ -30,3 +30,11 @@ Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.
   eklemek denendi, güvenilir kazanç vermedi, geri alındı.
 - Sert kanat süpürmesi (32 km/h yanal) rakibi spin attırıyor; orta şiddette yalnız kanat hasarı.
 - Görüntü dizileri: `tools/crash_shots.tscn` (önce/sonra scratchpad'de).
+
+### ADIM 2 notları
+- T-cam varsayılan ve kalıcı (`Settings.camera_mode`). Konum (0, 1,22, 0,60), 14° aşağı, dikey FOV 58,5 (+5 hızla).
+  Kadraj `tools/camera_test.tscn` ile ölçülüyor: ufuk %28, halo tepesi ortada, ön lastikler %34 / %66.
+- Lastik merkezleri %30/%75 yerine %34/%66: kamera hava girişinde kalırken aracın iz genişliği bunu veriyor.
+- Kask ve direksiyon hafifçe yeniden konumlandı; geriye bakışta kamera yükseliyor.
+- MSAA: Yüksek 2x, Ultra 4x (kayıtlı ayarı olan oyuncuda ön ayar yeniden seçilince gelir).
+- Halo/ayna/lastik köşeliliği ADIM 3'teki yeni modelle giderilecek. HUD yerleşimi ADIM 4'te.

@@ -4,6 +4,12 @@ extends Node3D
 
 const BLUR := preload("res://shaders/motion_blur.gdshader")
 const MODES := ["chase", "tcam", "cockpit"]
+## The T-cam on the air intake.  Fixed to the car, so the halo and front tyres sit still in
+## the frame and the world moves: on 16:9 the horizon is a little over a quarter down, the top
+## of the halo is mid screen and both front tyres are whole.
+const TCAM_EYE := Vector3(0.0, 1.22, 0.60)
+const TCAM_PITCH := 14.0
+const TCAM_FOV := 58.5
 
 var camera: Camera3D
 var mode := 0
@@ -41,6 +47,17 @@ func set_target(car: FormulaCarController) -> void:
 func cycle() -> void:
 	mode = (mode + 1) % MODES.size()
 
+## Rigid on the body: it leans with the springs in a corner, dips under braking and shivers
+## on a kerb, without any lag of its own.
+func _tcam(speed_k: float, facing: float, shake: Vector3, basis: Basis) -> void:
+	# Looking back, the camera rises to see over its own rear wing.
+	var eye := Vector3(0.0, 1.55, 0.9) if look_back else TCAM_EYE
+	var pitch := deg_to_rad(9.0 if look_back else TCAM_PITCH)
+	camera.global_transform = Transform3D(
+		basis * Basis(Vector3.UP, 0.0 if facing > 0.0 else PI) * Basis(Vector3.RIGHT, -pitch),
+		target.global_position + basis * eye + basis * shake * 0.5)
+	camera.fov = TCAM_FOV + 5.0 * speed_k
+
 func update_camera(delta: float) -> void:
 	if target == null:
 		return
@@ -67,9 +84,7 @@ func update_camera(delta: float) -> void:
 			camera.look_at(target.global_position + fwd * 6.0 + Vector3.UP * 0.55)
 			camera.fov = 60.0 + 20.0 * speed_k
 		1:
-			camera.global_position = target.global_position + basis * Vector3(0, 1.38, 0.55 if not look_back else 0.9) + shake
-			camera.look_at(target.global_position + basis * Vector3(0, 0.55, -9.0 * facing))
-			camera.fov = 68.0 + 14.0 * speed_k
+			_tcam(speed_k, facing, shake, basis)
 		_:
 			camera.global_position = target.global_position + basis * Vector3(0, 0.845, 0.08) + shake
 			if look_back:

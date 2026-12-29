@@ -16,9 +16,9 @@ const PRESETS: Array[Dictionary] = [
 		"shadows": 1, "trees": 4000, "draw": 0.65, "clouds": 0, "motion_blur": false, "spray": 70, "rain": 0.45, "lod": 28.0, "lamps": false},
 	{"render_scale": 1.0, "fsr": true, "msaa": 0, "fxaa": true, "glow": true, "ssr": false, "sdfgi": false, "ssao": true, "ssil": false,
 		"shadows": 2, "trees": 9000, "draw": 0.85, "clouds": 10, "motion_blur": true, "spray": 130, "rain": 0.7, "lod": 45.0, "lamps": true},
-	{"render_scale": 1.0, "fsr": true, "msaa": 0, "fxaa": true, "glow": true, "ssr": true, "sdfgi": false, "ssao": true, "ssil": false,
-		"shadows": 3, "trees": 16000, "draw": 1.0, "clouds": 18, "motion_blur": true, "spray": 220, "rain": 0.9, "lod": 65.0, "lamps": true},
 	{"render_scale": 1.0, "fsr": true, "msaa": 1, "fxaa": false, "glow": true, "ssr": true, "sdfgi": false, "ssao": true, "ssil": false,
+		"shadows": 3, "trees": 16000, "draw": 1.0, "clouds": 18, "motion_blur": true, "spray": 220, "rain": 0.9, "lod": 65.0, "lamps": true},
+	{"render_scale": 1.0, "fsr": true, "msaa": 2, "fxaa": false, "glow": true, "ssr": true, "sdfgi": false, "ssao": true, "ssil": false,
 		"shadows": 4, "trees": 24000, "draw": 1.15, "clouds": 28, "motion_blur": true, "spray": 320, "rain": 1.0, "lod": 100.0, "lamps": true},
 ]
 const FPS_CAPS: Array[int] = [0, 30, 60, 90, 120, 144, 165, 240]
@@ -35,6 +35,8 @@ var volume_weather := 0.7
 var fullscreen := false
 var last_address := ""
 var driver_index := 0
+var camera_mode := 1             # index into CameraRig.MODES, the player's last choice
+var save_path := PATH            # tests point this somewhere harmless
 var custom_car: Dictionary = CarCustom.defaults()     # user://custom_car.cfg
 # Driving assists.
 var traction := 2            # 0 off, 1 medium, 2 full
@@ -70,6 +72,7 @@ func use_default_assists() -> void:
 	racing_line = 0
 	turn_icon = true
 	start_tyre = -1
+	camera_mode = 1
 	custom_car = CarCustom.defaults()
 
 func apply_audio() -> void:
@@ -77,7 +80,7 @@ func apply_audio() -> void:
 
 func load_settings() -> void:
 	var c := ConfigFile.new()
-	if c.load(PATH) != OK:
+	if c.load(save_path) != OK:
 		return
 	# Version 1 files had four presets without the potato one; start those fresh.
 	if int(c.get_value("gfx", "version", 1)) >= 2:
@@ -110,6 +113,7 @@ func load_settings() -> void:
 	turn_icon = bool(c.get_value("assists", "turn_icon", turn_icon))
 	start_tyre = clampi(int(c.get_value("game", "start_tyre", start_tyre)), -1, 4)
 	driver_index = clampi(int(c.get_value("game", "driver", driver_index)), 0, 23)
+	camera_mode = clampi(int(c.get_value("game", "camera", camera_mode)), 0, CameraRig.MODES.size() - 1)
 	var lang := String(c.get_value("game", "lang", "tr"))
 	(func() -> void:
 		Loc.set_language(lang)
@@ -143,7 +147,8 @@ func save_settings() -> void:
 	c.set_value("assists", "racing_line", racing_line)
 	c.set_value("assists", "turn_icon", turn_icon)
 	c.set_value("game", "start_tyre", start_tyre)
-	c.save(PATH)
+	c.set_value("game", "camera", camera_mode)
+	c.save(save_path)
 
 func set_preset(index: int) -> void:
 	preset = clampi(index, 0, PRESETS.size() - 1)

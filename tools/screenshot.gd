@@ -18,6 +18,7 @@ func _ready() -> void:
 		# Preview a preset without touching the saved settings file.
 		Settings.preset = int(args[4])
 		Settings.gfx = Settings.PRESETS[Settings.preset].duplicate()
+	Settings.camera_mode = 1
 	GameState.local_driver = 0
 	GameState.grid = GameState.build_grid({1: 0}, true, 3)
 	if shot == "results":
@@ -107,6 +108,7 @@ func _run(track: int, weather: String) -> void:
 		return
 	await _frames(90)
 	await _capture(tag + "_grid")
+	scene.rig.mode = 0
 	# Fast-forward the simulation, then let particles and reflections settle.
 	for i in 60 * 16:
 		scene.sim_step(1.0 / 60.0)
@@ -117,6 +119,10 @@ func _run(track: int, weather: String) -> void:
 	scene.rig.cycle()
 	await _frames(20)
 	await _capture(tag + "_tcam")
+	Input.action_press("look_back")
+	await _frames(10)
+	await _capture(tag + "_tcam_back")
+	Input.action_release("look_back")
 	scene.rig.cycle()
 	await _frames(20)
 	await _capture(tag + "_cockpit")

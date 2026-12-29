@@ -339,7 +339,7 @@ func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
 		_discs.append(ring)
 
 	_helm = Node3D.new()
-	_helm.position = Vector3(0, 0.66, -0.29)
+	_helm.position = Vector3(0, 0.68, -0.31)
 	_helm.rotation.x = -0.25
 	add_child(_helm)
 	var grip := _part(meshes["helm"], shared["carbon"], _helm)
@@ -379,6 +379,7 @@ static func lit_leds(rpm: float) -> int:
 
 func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	_helmet = Node3D.new()
+	_helmet.position = Vector3(0.0, -0.05, 0.05)       # sunk into the cockpit, behind the wheel
 	add_child(_helmet)
 	var color: Color = design["helmet"] if design["custom"] else data["helmet_color"]
 	var shell := StandardMaterial3D.new()

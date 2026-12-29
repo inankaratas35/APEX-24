@@ -131,6 +131,7 @@ func _ready() -> void:
 	add_child(driver_input)
 	rig = CameraRig.new()
 	add_child(rig)
+	rig.mode = Settings.camera_mode
 	rig.set_target(cars[local_index])
 	rig.update_camera(1.0)
 	audio = RaceAudio.new()
@@ -274,6 +275,8 @@ func local_car() -> FormulaCarController:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("camera"):
 		rig.cycle()
+		Settings.camera_mode = rig.mode
+		Settings.save_settings()
 	elif event.is_action_pressed("tower"):
 		hud.toggle_tower()
 	elif event.is_action_pressed("pause"):

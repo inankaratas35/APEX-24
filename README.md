@@ -21,7 +21,7 @@ Or from a terminal: `godot --path .`
 | Steer | A / D or Left / Right | Left stick |
 | DRS (inside DRS zones) | Space | A |
 | ERS boost | Shift | B |
-| Camera (chase / T-cam / cockpit) | C | X |
+| Camera (T-cam by default / cockpit / chase; the choice is remembered) | C | X |
 | Look back | X | LB or right stick click |
 | **BOX BOX** (call or cancel a pit stop) | B | Y or D-pad right |
 | Pit strategy panel | P | RB |
@@ -112,6 +112,7 @@ godot --headless --path . res://tools/pit_test.tscn                # full pit cy
 godot --headless --path . res://tools/ghost_test.tscn
 godot --headless --path . res://tools/pad_test.tscn
 godot --headless --path . res://tools/debris_test.tscn             # fallen parts, launches, replication
+godot --headless --path . res://tools/camera_test.tscn            # T-cam framing and the remembered view
 godot --headless --path . res://tools/contact_test.tscn           # every accident type at three severities, rollover, starts
 godot --headless --path . res://tools/crash_stats.tscn            # airborne / spins / damage over ten races
 godot --path . res://tools/crash_shots.tscn -- <folder>           # picture sequence of each accident

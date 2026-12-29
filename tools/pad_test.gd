@@ -7,6 +7,7 @@ const DT := 1.0 / 60.0
 var failures := 0
 
 func _ready() -> void:
+	Settings.save_path = "user://pad_test.cfg"      # the camera button saves the choice
 	Settings.use_default_assists()
 	_run.call_deferred()
 
