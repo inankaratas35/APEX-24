@@ -9,7 +9,7 @@ Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.
 - [x] 0. Blender 5.2.6 LTS: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe (SHA-256 doğrulandı, .glb Godot'ta açıldı)
 - [x] 1. Gerçekçi kazalar
 - [x] 2. Kamera (T-cam varsayılan)
-- [ ] 3. Araç modeli
+- [x] 3. Araç modeli
 - [ ] 4. HUD
 - [ ] 5. Işık, gökyüzü, renk
 - [ ] 6. Asfalt ve zemin
@@ -38,3 +38,11 @@ Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.
 - Kask ve direksiyon hafifçe yeniden konumlandı; geriye bakışta kamera yükseliyor.
 - MSAA: Yüksek 2x, Ultra 4x (kayıtlı ayarı olan oyuncuda ön ayar yeniden seçilince gelir).
 - Halo/ayna/lastik köşeliliği ADIM 3'teki yeni modelle giderilecek. HUD yerleşimi ADIM 4'te.
+
+### ADIM 3 notları
+- Model Blender'da kodla üretiliyor (`tools/generate_f1_car.py`), `assets/models/car/car_0..3.glb` + `car_maps.png`
+  (panel çizgisi normali + AO) depoda. Oynamak ve derlemek için Blender gerekmez.
+- Üçgen: oyuncu 146k, yakın 25k (24.712), orta 7k (7.419), uzak 3k. Test: `tools/model_test.tscn`.
+- Parça adları, kopma noktaları, desen/renk/numara seçenekleri aynı.
+- 24 araç, yoğun yağmur, 1600x900 (RTX 3070 Laptop): Orta 183 FPS, Yüksek 149 FPS.
+- Kontrol: garajda 8 açı, 4 tur; eski/yeni yan yana; 9'lu desen sayfası; yarışta T-cam ve grid.

@@ -117,6 +117,7 @@ godot --headless --path . res://tools/contact_test.tscn           # every accide
 godot --headless --path . res://tools/crash_stats.tscn            # airborne / spins / damage over ten races
 godot --path . res://tools/crash_shots.tscn -- <folder>           # picture sequence of each accident
 godot --headless --path . res://tools/custom_test.tscn             # car designs, aero presets
+godot --headless --path . res://tools/model_test.tscn              # car parts, triangle budgets, detail levels
 godot --headless --path . res://tools/net_test.tscn -- host 2      # plus two "-- client" processes
 godot --path . res://tools/bench.tscn                              # FPS on every preset
 ```
@@ -132,7 +133,9 @@ publishes them as a GitHub Release.
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-## Optional Blender model
+## Car model
 
-`blender --background --python tools/generate_f1_car.py` writes `assets/models/apex24_car.glb`.
-The game uses its own procedural mesh and does not load that file.
+The car is modelled by code in Blender: `blender --background --factory-startup --python tools/generate_f1_car.py`
+writes four detail levels to `assets/models/car/` (about 146k, 25k, 7k and 3k triangles) and bakes
+`car_maps.png` (panel-line normals and ambient occlusion). The results are committed, so playing and
+building need no Blender.

@@ -10,6 +10,8 @@ uniform float style = 0.0;
 uniform float scratch = 0.0;
 uniform int pattern = -1;    // -1: the team's own layout, 0..5: a player's design
 uniform int finish = 0;      // gloss metallic, matte, raw carbon, chrome
+// R,G: tangent-space normal (shut lines, hatches, screws), B: ambient occlusion.
+uniform sampler2D car_maps : filter_linear_mipmap_anisotropic;
 
 varying vec3 obj_pos;
 
@@ -34,9 +36,24 @@ vec3 team_paint(float ax) {
 	return col;
 }
 
+// A 2x2 twill that fades to its average before it can shimmer or read as a chequerboard.
 float weave_at() {
-	vec2 cell = floor(vec2(obj_pos.z, obj_pos.x + obj_pos.y) * 56.0);
-	return step(2.0, mod(cell.x + cell.y, 4.0));
+	vec2 at = vec2(obj_pos.z, obj_pos.x + obj_pos.y) * 260.0;
+	vec2 cell = floor(at);
+	float fine = step(2.0, mod(cell.x + cell.y, 4.0));
+	return mix(fine, 0.5, clamp(fwidth(at.x) + fwidth(at.y) - 0.35, 0.0, 1.0));
+}
+
+float hash3(vec3 p) {
+	return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+
+// Smooth noise, so dirt has soft edges instead of square grains.
+float noise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = smoothstep(0.0, 1.0, fract(p));
+	return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
 // Returns the colour; `glow` comes back above zero on neon lines.
@@ -89,7 +106,8 @@ void fragment() {
 	float ax = abs(obj_pos.x);
 	float glow = 0.0;
 	vec3 col = pattern < 0 ? team_paint(ax) : design_paint(ax, glow);
-	float flake = fract(sin(dot(floor(obj_pos * 900.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	float flake = hash3(floor(obj_pos * 900.0));
+	flake = mix(flake, 0.5, clamp(fwidth(obj_pos.x + obj_pos.y + obj_pos.z) * 450.0, 0.0, 1.0));
 	ALBEDO = col * (0.97 + 0.06 * flake);
 	METALLIC = 0.45;
 	ROUGHNESS = mix(0.28, 0.12, apex_wetness);
@@ -111,6 +129,21 @@ void fragment() {
 		METALLIC = 1.0;
 		ROUGHNESS = 0.07;
 	}
+	// Road film and brake dust: low down, and thickest behind the front wheels and on the nose tip.
+	float low = 1.0 - smoothstep(0.17, 0.42, obj_pos.y);
+	float thrown = (1.0 - smoothstep(0.0, 0.9, abs(obj_pos.z + 0.55))) * smoothstep(0.42, 0.62, ax) * (1.0 - smoothstep(0.3, 0.55, obj_pos.y));
+	float tip = smoothstep(2.45, 2.85, -obj_pos.z);
+	// Streaks drawn out along the car by the air.
+	float grain = noise3(obj_pos * vec3(34.0, 34.0, 7.0));
+	grain = mix(grain, 0.5, clamp(fwidth(obj_pos.x + obj_pos.y) * 20.0, 0.0, 1.0));
+	float grime = clamp(low * 0.25 + thrown * 0.5 + tip * 0.2, 0.0, 0.7) * (0.3 + 1.4 * grain * grain);
+	ALBEDO = mix(ALBEDO, vec3(0.045, 0.036, 0.03), grime * 0.55);
+	ROUGHNESS = mix(ROUGHNESS, 0.55, grime * 0.6);
+	CLEARCOAT *= 1.0 - grime * 0.5;
+	vec3 maps = texture(car_maps, UV).rgb;
+	NORMAL_MAP = vec3(maps.rg, 1.0);
+	AO = mix(0.4, 1.0, maps.b);
+	AO_LIGHT_AFFECT = 0.3;
 	EMISSION = accent * glow * 1.6;
 	if (scratch > 0.01) {
 		// Long thin gouges down to the carbon, denser with damage.

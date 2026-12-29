@@ -8,15 +8,25 @@ instance uniform float treaded = 0.0;
 
 varying float radius;
 varying float side;
+varying float angle;
 
 void vertex() {
 	radius = length(VERTEX.yz);
 	side = abs(VERTEX.x);
+	angle = atan(VERTEX.z, VERTEX.y);
 }
 
 void fragment() {
 	float stripe = step(0.245, radius) * step(radius, 0.265) * step(0.14, side);
-	ALBEDO = mix(vec3(0.014), compound_color, stripe);
+	// Raised lettering on the sidewall: three blocks of bars round the wheel, and a fine ring.
+	float turn = fract(angle / 6.2831853 * 3.0);
+	float letters = step(0.268, radius) * step(radius, 0.292) * step(0.14, side)
+		* step(0.12, turn) * step(turn, 0.42) * step(0.35, fract(turn * 26.0));
+	float ring = step(0.297, radius) * step(radius, 0.300) * step(0.14, side);
+	float scuff = step(0.315, radius);
+	ALBEDO = mix(mix(vec3(0.014), vec3(0.024, 0.022, 0.021), scuff), compound_color, stripe);
+	ALBEDO = mix(ALBEDO, vec3(0.55), letters * 0.8);
+	ALBEDO = mix(ALBEDO, vec3(0.07), ring);
 	EMISSION = compound_color * stripe * 0.12;
 	float tread = step(0.32, radius) * treaded;
 	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), texture(tread_normal, UV).rgb, tread);

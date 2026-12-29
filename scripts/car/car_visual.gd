@@ -10,6 +10,8 @@ const LED := preload("res://shaders/rain_led.gdshader")
 
 static var _shared: Dictionary = {}
 enum { ALWAYS, SPLIT, WHOLE }
+const HELMET_AT := Vector3(0.0, 0.73, 0.17)      # sunk into the cockpit, behind the wheel
+const HELM_AT := Vector3(0.0, 0.68, -0.31)
 
 var driver_index := 0
 var design: Dictionary = {}          # a player's CarCustom design, or the team's paint
@@ -41,6 +43,10 @@ var _kind: PackedByteArray = PackedByteArray()   # ALWAYS, SPLIT or WHOLE
 var _intact := true                              # undamaged: the body is two meshes
 var _detailed := true
 var _disc_material: StandardMaterial3D
+var level := CarMeshBuilder.PLAYER      # which of the model's detail levels is worn
+var _keyed: Array = []                  # [MeshInstance3D, mesh name] for every modelled part
+var _merged: Array = []                 # the same for the two one-piece bodies
+var _gear_label: Label3D
 var brake_heat := 0.0            # 0 .. 1, drives the glow of the discs
 var _flames: Array[MeshInstance3D] = []
 var _flame_time := 0.0
@@ -50,7 +56,7 @@ static func _materials() -> Dictionary:
 	if _shared.is_empty():
 		var carbon := ShaderMaterial.new()
 		carbon.shader = CARBON
-		carbon.set_shader_parameter("weave_normal", TextureFactory.normal_map("carbon"))
+		carbon.set_shader_parameter("car_maps", CarMeshBuilder.maps())
 		var tyre := ShaderMaterial.new()
 		tyre.shader = TYRE
 		tyre.set_shader_parameter("tread_normal", TextureFactory.normal_map("tread"))
@@ -58,6 +64,25 @@ static func _materials() -> Dictionary:
 		rim.albedo_color = Color(0.34, 0.35, 0.39)
 		rim.metallic = 1.0
 		rim.roughness = 0.28
+		rim.vertex_color_use_as_albedo = true      # the centre lock is a different colour
+		var seat := StandardMaterial3D.new()
+		seat.albedo_color = Color(0.035, 0.035, 0.042)
+		seat.roughness = 0.85
+		var gloves := StandardMaterial3D.new()
+		gloves.albedo_color = Color(0.10, 0.10, 0.12)
+		gloves.roughness = 0.6
+		var glass := StandardMaterial3D.new()
+		glass.albedo_color = Color(0.55, 0.62, 0.7)
+		glass.metallic = 1.0
+		glass.roughness = 0.02
+		var screen := StandardMaterial3D.new()
+		screen.albedo_color = Color(0.01, 0.015, 0.02)
+		screen.roughness = 0.15
+		screen.emission_enabled = true
+		screen.emission = Color(0.02, 0.12, 0.2)
+		var buttons := StandardMaterial3D.new()
+		buttons.vertex_color_use_as_albedo = true
+		buttons.roughness = 0.3
 		var suit := StandardMaterial3D.new()
 		suit.albedo_color = Color(0.09, 0.09, 0.11)
 		suit.roughness = 0.75
@@ -83,7 +108,7 @@ static func _materials() -> Dictionary:
 		flame.albedo_texture = TextureFactory.soft_dot()
 		flame.albedo_color = Color(1.0, 0.55, 0.12, 0.95)
 		_shared = {"carbon": carbon, "tyre": tyre, "rim": rim, "suit": suit, "visor": visor, "blob": blob, "dark": dark,
-			"flame": flame, "rev_lights": _rev_lights()}
+			"flame": flame, "rev_lights": _rev_lights(), "seat": seat, "gloves": gloves, "glass": glass, "screen": screen, "buttons": buttons}
 	return _shared
 
 func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstance3D:
@@ -92,6 +117,22 @@ func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstanc
 	mi.material_override = material
 	(parent if parent != null else self).add_child(mi)
 	return mi
+
+## A part of the model by name, which follows the car's level of detail.
+func _named(key: String, material: Material, parent: Node3D = null) -> MeshInstance3D:
+	var mi := _part(CarMeshBuilder.mesh(key, level), material, parent)
+	_keyed.append([mi, key])
+	return mi
+
+## Swaps every part for the same part of another level; nodes, damage and livery stay.
+func set_level(value: int) -> void:
+	if value == level:
+		return
+	level = value
+	for entry: Array in _keyed:
+		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.mesh(entry[1], level)
+	for entry: Array in _merged:
+		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.whole(level)[entry[1]]
 
 func setup(index: int, custom: Dictionary = {}) -> void:
 	driver_index = index
@@ -105,14 +146,16 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	_wheels.clear()
 	_steer_pivots.clear()
 	_tyres.clear()
+	_keyed.clear()
+	_merged.clear()
 	_compound = -1
 	var data := RosterData.driver(index)
 	var team := RosterData.team_of(index)
-	var meshes := CarMeshBuilder.meshes()
 	var shared := _materials()
 
 	var paint := ShaderMaterial.new()
 	paint.shader = PAINT
+	paint.set_shader_parameter("car_maps", CarMeshBuilder.maps())
 	paint.set_shader_parameter("primary", team["primary"])
 	paint.set_shader_parameter("secondary", team["secondary"])
 	paint.set_shader_parameter("accent", team["accent"])
@@ -127,15 +170,17 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		paint.set_shader_parameter("pattern", int(design["pattern"]))
 		paint.set_shader_parameter("finish", int(design["finish"]))
 		rim_material = _gloss(design["rim"], 0.9, 0.25)
+		(rim_material as StandardMaterial3D).vertex_color_use_as_albedo = true
 		halo_material = _gloss(design["accent"], 0.4, 0.2)
 
 	_paint = paint
 	var official: bool = not design["custom"]
-	var split: Array[GeometryInstance3D] = [_part(meshes["paint"], paint), _part(meshes["carbon"], shared["carbon"])]
-	var halo := _part(meshes["halo"], halo_material)
+	var split: Array[GeometryInstance3D] = [_named("paint", paint), _named("carbon", shared["carbon"])]
+	var halo := _named("halo", halo_material)
 	if official:
 		split.append(halo)        # carbon like the rest, so it is part of the one mesh
-	_part(meshes["suit"], shared["suit"])
+	_named("suit", shared["suit"])
+	_named("seat", shared["seat"])
 
 	parts = DestructibleCarSystem.new(self)
 	_holders.clear()
@@ -161,18 +206,31 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		var hinge := _breakable(spec[0])
 		_holders[zone] = hinge.get_child(0)
 		for k in range(1, spec.size()):
-			split.append(_part(meshes[spec[k][0]], spec[k][1], _holders[zone]))
+			split.append(_named(spec[k][0], spec[k][1], _holders[zone]))
 		parts.add(zone, hinge)
+	_named("pod_l_glass", shared["glass"], _holders[DamageModel.Zone.SIDEPOD_L])
+	_named("pod_r_glass", shared["glass"], _holders[DamageModel.Zone.SIDEPOD_R])
 
 	_flap = Node3D.new()
 	_flap.position = Vector3(0, 0.95, 2.26)
 	_flap.rotation.x = -0.6
 	_holders[DamageModel.Zone.REAR_WING].add_child(_flap)
-	_part(meshes["flap"], paint, _flap)
+	_named("flap", paint, _flap)
 
 	_led_material = ShaderMaterial.new()
 	_led_material.shader = LED
-	_part(meshes["led"], _led_material)
+	_named("led", _led_material)
+
+	_disc_material = StandardMaterial3D.new()
+	_disc_material.albedo_color = Color(0.09, 0.09, 0.10)
+	_disc_material.vertex_color_use_as_albedo = true
+	_disc_material.metallic = 0.5
+	_disc_material.roughness = 0.55
+	_disc_material.emission_enabled = true
+	_disc_material.emission = Color(1.0, 0.32, 0.04)
+	_disc_material.emission_energy_multiplier = 0.0
+	_discs.clear()
+	var caliper := _gloss(paint.get_shader_parameter("accent"), 0.5, 0.3)
 
 	for i in 4:
 		var front := i < 2
@@ -186,15 +244,20 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		pivot.add_child(mirror)
 		var spin := Node3D.new()
 		mirror.add_child(spin)
-		_tyres.append(_part(meshes[kind + "_tyre"], shared["tyre"], spin))
-		_part(meshes[kind + "_rim"], rim_material, spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_tyres.append(_named(kind + "_tyre", shared["tyre"], spin))
+		_named(kind + "_rim", rim_material, spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var disc := _named(kind + "_disc", _disc_material, spin)
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_discs.append(disc)
+		# The caliper stands still while the wheel turns round it.
+		_named(kind + "_caliper", caliper, mirror).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_wheels.append(spin)
 		parts.add(DamageModel.Zone.WHEEL_FL + i, pivot)
 		if front:
 			_steer_pivots.append(pivot)
 
 	set_compound(TireSet.Compound.MEDIUM)
-	_build_wheel_details(shared, meshes)
+	_build_wheel_details(shared)
 	_build_helmet(data, shared)
 	_build_decals(data, team)
 
@@ -205,8 +268,10 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_blob = blob
 
-	var body := CarMeshBuilder.whole()
-	var whole: Array[GeometryInstance3D] = [_part(body["paint"], paint), _part(body["carbon_halo" if official else "carbon"], shared["carbon"])]
+	var body := CarMeshBuilder.whole(level)
+	var dark := "carbon_halo" if official else "carbon"
+	var whole: Array[GeometryInstance3D] = [_part(body["paint"], paint), _part(body[dark], shared["carbon"])]
+	_merged = [[whole[0], "paint"], [whole[1], dark]]
 
 	_far = MeshInstance3D.new()
 	_far.mesh = CarMeshBuilder.far_mesh()
@@ -312,43 +377,31 @@ static func _rev_lights() -> ShaderMaterial:
 	m.shader = load("res://shaders/rev_lights.gdshader")
 	return m
 
-## Glowing brake discs, the steering wheel with its rev lights and the exhaust flame.
-func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
-	_disc_material = StandardMaterial3D.new()
-	_disc_material.albedo_color = Color(0.07, 0.07, 0.08)
-	_disc_material.roughness = 0.6
-	_disc_material.emission_enabled = true
-	_disc_material.emission = Color(1.0, 0.32, 0.04)
-	_disc_material.emission_energy_multiplier = 0.0
-	_discs.clear()
-	var disc := TorusMesh.new()
-	disc.inner_radius = 0.09
-	disc.outer_radius = 0.16
-	disc.rings = 24
-	disc.ring_segments = 6
-	for i in 4:
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var width := 0.34 if i < 2 else 0.44
-		# Just inside the rim's lip, seen between the spokes.
-		var ring := _part(disc, _disc_material, _wheels[i].get_parent().get_parent())
-		ring.position = Vector3(side * (width * 0.5 - 0.045), 0, 0)
-		ring.rotation.z = PI * 0.5
-		ring.scale = Vector3(1.0, 0.25, 1.0)
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.visible = false      # only drawn once it glows
-		_discs.append(ring)
-
+## The steering wheel with its rev lights, buttons and gear readout, and the exhaust flame.
+func _build_wheel_details(shared: Dictionary) -> void:
 	_helm = Node3D.new()
-	_helm.position = Vector3(0, 0.68, -0.31)
+	_helm.position = HELM_AT
 	_helm.rotation.x = -0.25
 	add_child(_helm)
-	var grip := _part(meshes["helm"], shared["carbon"], _helm)
-	grip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wheel_parts = []
+	for spec in [["helm", "carbon"], ["helm_screen", "screen"], ["helm_buttons", "buttons"], ["helm_gloves", "gloves"]]:
+		var piece := _named(spec[0], shared[spec[1]], _helm)
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_wheel_parts.append(piece)
 	_leds = _part(_led_mesh(), shared["rev_lights"], _helm)
 	_leds.position = Vector3(0, 0.045, 0.02)
 	_leds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_lit = -1
-	_wheel_parts = [grip, _leds]
+	_gear_label = Label3D.new()
+	_gear_label.text = "1"
+	_gear_label.font_size = 64
+	_gear_label.pixel_size = 0.0007
+	_gear_label.modulate = Color(0.75, 0.95, 1.0)
+	_gear_label.outline_size = 0
+	_gear_label.position = Vector3(0, -0.006, 0.0215)
+	_helm.add_child(_gear_label)
+	_wheel_parts.append(_leds)
+	_wheel_parts.append(_gear_label)
 
 	_flames.clear()
 	var glow := QuadMesh.new()
@@ -364,7 +417,7 @@ func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
 ## Draws what is otherwise only seen mid-race, so that its shaders are compiled beforehand.
 func show_effects() -> void:
 	_disc_material.emission_energy_multiplier = 1.0
-	for part: GeometryInstance3D in _discs + _flames:
+	for part: GeometryInstance3D in _flames:
 		part.visible = true
 
 func backfire() -> void:
@@ -379,7 +432,7 @@ static func lit_leds(rpm: float) -> int:
 
 func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	_helmet = Node3D.new()
-	_helmet.position = Vector3(0.0, -0.05, 0.05)       # sunk into the cockpit, behind the wheel
+	_helmet.position = HELMET_AT
 	add_child(_helmet)
 	var color: Color = design["helmet"] if design["custom"] else data["helmet_color"]
 	var shell := StandardMaterial3D.new()
@@ -387,41 +440,13 @@ func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	shell.metallic = 0.3
 	shell.roughness = 0.15
 	shell.clearcoat_enabled = true
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.15
-	sphere.height = 0.30
-	var head := _part(sphere, shell, _helmet)
-	head.position = Vector3(0, 0.77, 0.12)
-	var visor := BoxMesh.new()
-	visor.size = Vector3(0.21, 0.065, 0.05)
-	_part(visor, shared["visor"], _helmet).position = Vector3(0, 0.78, -0.015)
+	_named("helmet", shell, _helmet)
+	_named("helmet_visor", shared["visor"], _helmet)
 	var trim := StandardMaterial3D.new()
 	trim.albedo_color = design["helmet_trim"] if design["custom"] else color.inverted()
 	trim.roughness = 0.2
 	# Four helmet patterns: crest, double band, halo ring, twin fins.
-	match int(data["helmet"]):
-		0:
-			var m := BoxMesh.new()
-			m.size = Vector3(0.045, 0.05, 0.24)
-			_part(m, trim, _helmet).position = Vector3(0, 0.90, 0.12)
-		1:
-			for dy in [0.075, 0.115]:
-				var t := TorusMesh.new()
-				t.inner_radius = sqrt(0.0225 - dy * dy) - 0.01
-				t.outer_radius = sqrt(0.0225 - dy * dy) + 0.008
-				_part(t, trim, _helmet).position = Vector3(0, 0.77 + dy, 0.12)
-		2:
-			var t := TorusMesh.new()
-			t.inner_radius = 0.135
-			t.outer_radius = 0.158
-			var ring := _part(t, trim, _helmet)
-			ring.position = Vector3(0, 0.77, 0.12)
-			ring.rotation.z = PI * 0.5
-		_:
-			for side in [-1.0, 1.0]:
-				var m := BoxMesh.new()
-				m.size = Vector3(0.025, 0.06, 0.2)
-				_part(m, trim, _helmet).position = Vector3(side * 0.09, 0.88, 0.13)
+	_named("helmet_trim_%d" % clampi(int(data["helmet"]), 0, 3), trim, _helmet)
 
 func _label(text: String, size: int, color: Color, pos: Vector3, rot: Vector3, pixel: float, zone: int = -1) -> void:
 	var l := Label3D.new()
@@ -448,15 +473,18 @@ func _build_decals(data: Dictionary, team: Dictionary) -> void:
 	if custom and (int(design["pattern"]) == 3 or int(design["pattern"]) == 5 or int(design["finish"]) == 2):
 		base = Color.BLACK
 	var ink: Color = Color.WHITE if base.get_luminance() < 0.55 else Color.BLACK
-	_label(number, 96, ink, Vector3(0, 0.60, -1.35), Vector3(-PI * 0.5 + 0.12, 0, 0), 0.0032)
+	_label(number, 96, ink, Vector3(0, 0.593, -1.35), Vector3(-PI * 0.5 + 0.115, 0, 0), 0.0030)
 	if custom and design["tag"] != "":
 		for side in [-1.0, 1.0]:
-			_label(String(design["tag"]), 64, ink, Vector3(side * 0.838, 0.31, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0022,
-				DamageModel.Zone.SIDEPOD_L if side < 0.0 else DamageModel.Zone.SIDEPOD_R)
+			_label(String(design["tag"]), 64, ink, Vector3(side * 0.546, 0.52, 2.28), Vector3(0, side * PI * 0.5, 0), 0.0020, DamageModel.Zone.REAR_WING)
 	for side in [-1.0, 1.0]:
-		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024,
+		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.842, 0.455, 0.02), Vector3(0, side * PI * 0.5, 0), 0.0023,
 			DamageModel.Zone.SIDEPOD_L if side < 0.0 else DamageModel.Zone.SIDEPOD_R)
-		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030, DamageModel.Zone.REAR_WING)
+		_label(number, 96, ink, Vector3(side * 0.546, 0.74, 2.27), Vector3(0, side * PI * 0.5, 0), 0.0028, DamageModel.Zone.REAR_WING)
+		# Small made-up backers, as a real car collects them.
+		_label("APX", 48, ink, Vector3(side * 0.012, 0.745, 1.45), Vector3(0, side * PI * 0.5, 0), 0.0018, DamageModel.Zone.ENGINE_COVER)
+		_label("KVANT", 40, ink, Vector3(side * 0.998, 0.21, -2.62), Vector3(0, side * PI * 0.5, 0), 0.0017,
+			DamageModel.Zone.FRONT_WING_L if side < 0.0 else DamageModel.Zone.FRONT_WING_R)
 
 func number_shown() -> int:
 	if design["custom"] and int(design["number"]) > 0:
@@ -552,14 +580,9 @@ func _animate_details(delta: float, car: FormulaCarController, steer: float) -> 
 	# Discs soak up heat under braking and give it back to the air.
 	var heating := car.brake * clampf(car.speed() / 60.0, 0.0, 1.4) * 1.8
 	brake_heat = clampf(brake_heat + delta * (heating - brake_heat * (0.35 + car.speed() / 200.0)), 0.0, 1.0)
-	var glowing := _detailed and brake_heat > 0.12
-	if _discs[0].visible != glowing:
-		for disc in _discs:
-			disc.visible = glowing
-	if glowing:
-		var energy := brake_heat * brake_heat * 2.6
-		if absf(_disc_material.emission_energy_multiplier - energy) > 0.04:
-			_disc_material.emission_energy_multiplier = energy
+	var energy := brake_heat * brake_heat * 2.6 if brake_heat > 0.12 else 0.0
+	if absf(_disc_material.emission_energy_multiplier - energy) > 0.04:
+		_disc_material.emission_energy_multiplier = energy
 	# Each wheel follows the road while the body rides on its springs.
 	for i in _wheels.size():
 		var pivot := _wheels[i].get_parent().get_parent() as Node3D
@@ -569,6 +592,9 @@ func _animate_details(delta: float, car: FormulaCarController, steer: float) -> 
 	var turn := -clampf(steer * 5.0, -1.9, 1.9)
 	if absf(_helm.rotation.z - turn) > 0.01:
 		_helm.rotation.z = turn
+	var shown := str(car.gear)
+	if _gear_label.text != shown:
+		_gear_label.text = shown
 	var lit := lit_leds(car.rpm)
 	if lit != _lit:
 		_lit = lit

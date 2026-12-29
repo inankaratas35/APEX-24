@@ -730,6 +730,9 @@ func _process(delta: float) -> void:
 			# In a little sooner than out, so a car on the line does not flicker between.
 			var limit := float(Settings.gfx["lod"]) + (12.0 if car.visual.detailed() else 6.0)
 			car.visual.set_detailed(i == local_index or to.length_squared() < limit * limit)
+			# The player's car in full, the ones alongside nearly so, the rest lighter.
+			var close := 22.0 if car.visual.level == CarMeshBuilder.NEAR else 18.0
+			car.visual.set_level(CarMeshBuilder.PLAYER if i == local_index else (CarMeshBuilder.NEAR if to.length_squared() < close * close else CarMeshBuilder.MID))
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
 		_present_pit(i, car)
 	_pulse_pit_box()
