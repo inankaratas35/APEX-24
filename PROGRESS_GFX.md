@@ -7,7 +7,7 @@ Referans yalnızca hava (LibreCorsa T-cam): kod/model/doku/logo kopyalanmaz. Yen
 Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.exe).
 
 - [x] 0. Blender 5.2.6 LTS: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe (SHA-256 doğrulandı, .glb Godot'ta açıldı)
-- [ ] 1. Gerçekçi kazalar
+- [x] 1. Gerçekçi kazalar
 - [ ] 2. Kamera (T-cam varsayılan)
 - [ ] 3. Araç modeli
 - [ ] 4. HUD
@@ -19,3 +19,14 @@ Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.
 - [ ] 10. Performans, son kontrol, rapor
 
 ## Notlar
+
+### ADIM 1 notları (rapora aktarılacak)
+- Yeni: `scripts/race/contact_solver.gd` (parça bazlı temas, momentum koruyan impuls, deterministik).
+  `INTERLOCK_SWIPE` kalktı. `VERSION` 0.4.0 (kayan araç ağda işaretleniyor).
+- 10 yarış (24 araç, 120 sn) ortalaması, önce → sonra: havalanma 0,6 → 0,4; takla 0,4 → 0; spin 0 → 1,9;
+  hasarlı biten araç 0 → 1,2; kopan parça 0,8 → 2,3; DNF 0 → 0. Araç: `tools/crash_stats.tscn`.
+- Kalkış: ilk 20 sn'de start başına 0,6 hasarlı, 0 havalanan araç.
+- Spin artışı yeni davranıştan: eskiden araç teması spin attıramıyordu. Yapay zekâya karşı direksiyon
+  eklemek denendi, güvenilir kazanç vermedi, geri alındı.
+- Sert kanat süpürmesi (32 km/h yanal) rakibi spin attırıyor; orta şiddette yalnız kanat hasarı.
+- Görüntü dizileri: `tools/crash_shots.tscn` (önce/sonra scratchpad'de).

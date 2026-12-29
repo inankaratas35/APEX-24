@@ -52,10 +52,14 @@ driving assists are in **Settings > Driving**. The starting tyre and ghost mode 
 - **Damage** (Off / Visual / Standard / Realistic, chosen in race setup): twelve zones (both halves of the
   front wing, nose, rear wing, both sidepods, engine cover, floor, four wheels) that scuff, bend and come
   off. A damaged car stays drivable to the pits except in Realistic mode.
-- **Debris:** parts that come off stay on the road as physical objects. Hitting one hurts, and hitting a big
-  one at speed lifts the car. The computer drivers steer round what they see; marshals clear it after 45 s.
-- **Contact and rollover:** taps unsettle the car and have to be caught; a hard swipe wheel to wheel can
-  throw one. A car left upside down is put back after 3 s, or is out of the race in Realistic mode.
+- **Debris:** parts that come off stay on the road as physical objects. Running over one costs floor, wing
+  and tyre; only a loose wheel met flat out lifts the car. The computer drivers steer round what they see;
+  marshals clear it after 45 s.
+- **Accidents:** contact is worked out part by part (tyres, wing tips, nose, sidepods, rear wing). What
+  touches, at what angle and how fast decides the result, and the same accident always ends the same way:
+  side-by-side rubbing is a shake, a shove on a rear tyre spins the car, a wing tip can cut a tyre, and a
+  car only takes off by climbing another's rear wheel. A car left upside down is put back after 3 s, or is
+  out of the race in Realistic mode.
 - **Pit stops and tyres:** all ten circuits have a drivable pit lane with an 80 km/h limit. Five compounds
   (Soft, Medium, Hard, Intermediate, Wet) with wear and temperature. Press **B**, drive into the lane and
   the car stops in your team box, gets new tyres and repairs, and drives out.
@@ -108,7 +112,9 @@ godot --headless --path . res://tools/pit_test.tscn                # full pit cy
 godot --headless --path . res://tools/ghost_test.tscn
 godot --headless --path . res://tools/pad_test.tscn
 godot --headless --path . res://tools/debris_test.tscn             # fallen parts, launches, replication
-godot --headless --path . res://tools/contact_test.tscn            # balance, rollover, recovery / DNF
+godot --headless --path . res://tools/contact_test.tscn           # every accident type at three severities, rollover, starts
+godot --headless --path . res://tools/crash_stats.tscn            # airborne / spins / damage over ten races
+godot --path . res://tools/crash_shots.tscn -- <folder>           # picture sequence of each accident
 godot --headless --path . res://tools/custom_test.tscn             # car designs, aero presets
 godot --headless --path . res://tools/net_test.tscn -- host 2      # plus two "-- client" processes
 godot --path . res://tools/bench.tscn                              # FPS on every preset

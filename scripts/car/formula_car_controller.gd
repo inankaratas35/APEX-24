@@ -33,6 +33,8 @@ const SUBSTEPS := 4
 ## Limits of a launch: about two metres of air, however violent the hit.
 const MAX_LAUNCH := 6.0
 const MAX_TUMBLE := Vector2(2.5, 6.5)     # pitch and roll, rad/s
+const AIR_G := 13.0              # in the air the car drops heavily rather than floats
+const MAX_SPIN := 6.0            # rad/s after a blow; driving alone stays under 2.8
 const MAX_LOCK := 0.46           # rad of road wheel, hairpins
 
 enum Traction { OFF, MEDIUM, FULL }
@@ -143,6 +145,11 @@ var _air_vy := 0.0
 var _pitch_rate := 0.0
 var _roll_rate := 0.0
 var _upset := 0.0               # seconds of lost composure after a knock
+var shock := 0.0                # 0 .. 1: how badly; takes the assists away with it
+var spinning := false           # sideways or backwards after a blow, until it is caught
+var rubbing := 0.0              # just touched something: rubber smoke
+var scraping := 0.0             # sliding along a barrier: sparks
+var _loose_rear := 0.0          # rear tyres knocked off their grip
 var _kick_steer := 0.0
 
 var _u_front := 0.0
@@ -176,6 +183,16 @@ func setup(driver: int, generator: TrackGenerator, equal_performance: bool, with
 func place(world_pos: Vector3, heading: float) -> void:
 	_end_air()
 	upside_time = 0.0
+	_upset = 0.0
+	shock = 0.0
+	spinning = false
+	rubbing = 0.0
+	scraping = 0.0
+	_loose_rear = 0.0
+	_kick_steer = 0.0
+	_shift_cut = 0.0
+	drs_open = false
+	lat_accel = 0.0
 	position = world_pos
 	yaw = heading
 	stop()
@@ -235,16 +252,48 @@ func launch(up: float, pitch_rate: float, roll_rate: float, yaw_kick: float) -> 
 	yaw_rate = clampf(yaw_rate + yaw_kick, -5.0, 5.0)
 	upside_time = 0.0
 
-## A knock that unsettles the car: yaw and roll, a moment of less grip and a steering
-## kick-back the driver has to catch.  `yaw` + turns right, `roll` + towards the right.
-func upset(yaw: float, roll: float, seconds: float) -> void:
-	yaw_rate = clampf(yaw_rate + yaw, -4.0, 4.0)
+## A knock that unsettles the car: yaw and roll, less grip, less help from the assists and
+## a steering kick-back the driver has to catch.  `yaw` + turns right.  `severity` 0 .. 1.
+func upset(yaw: float, roll: float, seconds: float, severity: float = -1.0) -> void:
+	var hard := severity if severity >= 0.0 else clampf(absf(yaw) * 0.6 + absf(roll) * 0.2, 0.0, 1.0)
+	yaw_rate = clampf(yaw_rate + yaw, -MAX_SPIN, MAX_SPIN)
 	_roll_v += roll
 	_upset = maxf(_upset, seconds)
-	_kick_steer = clampf(_kick_steer + yaw * 0.08, -0.14, 0.14)
+	shock = maxf(shock, hard)
+
+## The steering wheel jerks in the driver's hands.  Contacts that go on do not add up.
+func kickback(angle: float) -> void:
+	if absf(angle) > absf(_kick_steer):
+		_kick_steer = clampf(angle, -0.06, 0.06)
+
+func break_loose(amount: float) -> void:
+	_loose_rear = maxf(_loose_rear, amount)
+
+## A jolt straight up: the springs take it without the car leaving the ground.
+func hop(up: float) -> void:
+	_heave_v += up
+	_pitch_v += up * 0.6
 
 func unsettled() -> float:
 	return _upset
+
+## Share of the tyres' grip not already in use: a car braking or cornering at the limit,
+## or on a wet road, is the easier one to turn round.
+func grip_reserve() -> float:
+	return clampf(1.0 - absf(lat_accel) / corner_grip(speed(), wetness) - brake * 0.35 - wetness * 0.25, 0.0, 1.0)
+
+## A spin begins when a knocked car points far from where it is going, and lasts until it
+## has slowed down or come straight again.
+func _update_spin() -> void:
+	var v := speed()
+	var beta := absf(atan2(vy, vx))
+	if not spinning:
+		spinning = shock > 0.25 and v > 6.0 and (beta > 0.45 or absf(yaw_rate) > 2.2)
+	elif v < 3.0 or (beta < 0.18 and absf(yaw_rate) < 0.7):
+		spinning = false
+	if spinning:
+		shock = maxf(shock, 0.6)
+		_upset = maxf(_upset, 0.2)
 
 func _end_air() -> void:
 	air = false
@@ -261,7 +310,7 @@ func _end_air() -> void:
 func _step_air(dt: float) -> void:
 	idx = track.nearest_index(position, idx)
 	var ground := track.surface_height(position, idx)
-	_air_vy -= G * dt
+	_air_vy -= AIR_G * dt
 	position.y += _air_vy * dt
 	var upright := cos(air_roll) * cos(air_pitch)
 	var down := position.y <= ground
@@ -272,14 +321,14 @@ func _step_air(dt: float) -> void:
 		if upright > 0.75:
 			# Back on its wheels: settle and carry on, shaken.
 			_heave = ground
-			_heave_v = -minf(impact, 4.0) * 0.3
+			_heave_v = -minf(impact, 5.0) * 0.35
 			var lean := wrapf(air_roll, -PI, PI)
 			var nose := wrapf(air_pitch, -PI, PI)
 			_end_air()
 			_roll = clampf(lean, -0.25, 0.25)
 			_pitch = clampf(nose, -0.2, 0.2)
 			_upset = 0.6
-			if impact > 3.0:
+			if impact > 2.0:
 				impacted.emit(impact, Vector2(0.0, 0.1))
 			return
 		# On its side or roof: scraping along until it stops.
@@ -350,6 +399,11 @@ func step(dt: float) -> void:
 		throttle = 0.0
 		brake = 1.0
 	_upset = maxf(_upset - dt, 0.0)
+	if _upset <= 0.0:
+		shock = move_toward(shock, 0.0, dt * 1.5)
+	_loose_rear = move_toward(_loose_rear, 0.0, dt * 0.7)
+	rubbing = maxf(rubbing - dt, 0.0)
+	scraping = maxf(scraping - dt, 0.0)
 	_kick_steer = move_toward(_kick_steer, 0.0, dt * 0.25)
 	if air:
 		drs_open = false
@@ -371,6 +425,7 @@ func step(dt: float) -> void:
 	on_kerb = not in_lane and corner and absf(lateral) > hw - 0.7 and absf(lateral) < hw + 1.4 and speed() > 4.0
 	off_track = not in_lane and absf(lateral) > hw + (TrackGenerator.KERB if corner else 0.2)
 
+	_update_spin()
 	tc_active = false
 	abs_active = false
 	for i in substeps:
@@ -401,14 +456,15 @@ func _substep(dt: float) -> void:
 	var load_r := maxf(static_r + downforce * (1.0 - AERO_FRONT) * downforce_rear + transfer, static_r * 0.55)
 
 	var mu := MU * perf * tyres.grip(wetness)
-	if _upset > 0.0:
-		mu *= 0.82
+	mu *= 1.0 - 0.2 * shock
+	# How much the assists can still do: nothing in a spin, little just after a big knock.
+	var control := 0.0 if spinning else 1.0 - 0.9 * shock
 	if off_track:
 		mu *= 0.62
 	elif on_kerb:
 		mu *= 0.94
 	var grip_f := mu * load_f * grip_front
-	var grip_r := mu * REAR_GRIP * load_r * grip_rear
+	var grip_r := mu * REAR_GRIP * load_r * grip_rear * (1.0 - 0.6 * _loose_rear)
 
 	# Steering, plus automatic counter-steer while the tail is out.
 	var input := clampf(steer_input, -1.0, 1.0)
@@ -419,7 +475,7 @@ func _substep(dt: float) -> void:
 	if signf(rear_slide) == signf(wanted) and absf(wanted) > 0.01:
 		command = wanted * (1.0 + minf(absf(rear_slide) * 3.0, 1.0))
 	if stability_assist and v > 10.0 and vx > 0.0 and absf(rear_slide) > 0.07:
-		command += signf(rear_slide) * minf((absf(rear_slide) - 0.07) * 0.8, 0.16)
+		command += signf(rear_slide) * minf((absf(rear_slide) - 0.07) * 0.8, 0.16) * control
 	command += steer_pull * lock * clampf(v / 30.0, 0.0, 1.0) + _kick_steer
 	var reach := 0.4 if direct_steer else MAX_LOCK + 0.04
 	steer = move_toward(steer, clampf(command, -reach, reach), dt * (2.2 if direct_steer else 7.0))
@@ -517,20 +573,20 @@ func _substep(dt: float) -> void:
 		# A person's sharper steering needs firmer catching once the nose overshoots.
 		var catch := 19000.0 if direct_steer else 42000.0
 		# Just after a knock the assist is slow to react: the driver has to catch it.
-		moment += clampf((target - yaw_rate) * (catch if over else gain), -18000.0, 18000.0) * (0.12 if _upset > 0.0 else 1.0)
+		moment += clampf((target - yaw_rate) * (catch if over else gain), -18000.0, 18000.0) * control
 
 	var was_forward := vx > 0.0
 	vx += (ax + vy * yaw_rate) * dt
 	vy += (ay - vx * yaw_rate) * dt
 	yaw_rate += moment / INERTIA * dt
 	# Braking stops the car; it does not push it backwards unless reverse is engaged.
-	if was_forward and vx < 0.0 and not reversing:
+	if was_forward and vx < 0.0 and not reversing and not spinning:
 		vx = 0.0
 		_u_front = 0.0
 		_u_rear = maxf(_u_rear, 0.0)
 
 	# Low speed: blend towards a kinematic bicycle so parking speeds stay stable.
-	var blend := clampf((absf(vx) - 3.0) / 8.0, 0.0, 1.0)
+	var blend := clampf(((speed() if shock > 0.2 else absf(vx)) - 3.0) / 8.0, 0.0, 1.0)
 	if blend < 1.0:
 		var kinematic := vx * tan(steer) / WHEELBASE
 		yaw_rate = lerpf(kinematic, yaw_rate, blend)
@@ -539,8 +595,9 @@ func _substep(dt: float) -> void:
 		var beta := atan2(vy, maxf(absf(vx), 1.0))
 		if absf(beta) > 0.11 and v > 5.0:
 			var help := clampf((absf(beta) - 0.11) * 8.0, 0.0, 1.0)
-			vy *= 1.0 - dt * 3.0 * help
-	yaw_rate = clampf(yaw_rate, -2.8, 2.8)
+			vy *= 1.0 - dt * 3.0 * help * control
+	var cap := MAX_SPIN if shock > 0.2 else 2.8
+	yaw_rate = clampf(yaw_rate, -cap, cap)
 
 	yaw = wrapf(yaw - yaw_rate * dt, -PI, PI)
 	var move := velocity() * dt
@@ -589,38 +646,61 @@ func _body_motion(dt: float) -> void:
 		_heave_v = maxf(_heave_v, 0.0)
 	position.y = _heave
 
+## The barriers: an impulse at whichever corner of the car reaches them, so a glancing hit
+## turns the car and slides it along, and a square one stops it.
 func _handle_walls() -> void:
 	var before := lateral
 	idx = track.nearest_index(position, idx)
 	lateral = track.lateral(position, idx)
 	var limits := track.lateral_limits(idx, before)
-	var push := 0.0
-	if lateral > limits.y:
-		push = lateral - limits.y
-	elif lateral < limits.x:
-		push = lateral - limits.x
-	if push == 0.0:
+	var out := 1.0 if lateral > (limits.x + limits.y) * 0.5 else -1.0
+	var n: Vector3 = track.right[idx] * out
+	var toward := Vector2(n.dot(side()), n.dot(forward()))
+	# The limits are for the car's flank; its nose and tail reach much further.
+	var reach := maxf(absf(toward.y) * 2.6 + absf(toward.x) * 0.95 - 0.95, 0.0)
+	var push := lateral - ((limits.y - reach) if out > 0.0 else (limits.x + reach))
+	if push * out <= 0.0:
 		return
-	var n := track.right[idx] * signf(push)
 	position -= track.right[idx] * push
 	lateral -= push
+	var at := Vector2(clampf(toward.x * 3.0, -1.0, 1.0) * 0.95, clampf(toward.y * 2.0, -1.0, 1.0) * 2.5)
+	var r := side() * at.x + forward() * at.y
 	var v := velocity()
-	var into := v.dot(n)
+	var point := v + Vector3(-r.z, 0.0, r.x) * yaw_rate
+	var into := point.dot(n)
+	if into <= 0.0 and v.dot(n) <= 0.0:
+		return
+	var along := point - n * into
+	along.y = 0.0
+	scraping = 0.15 if along.length() > 8.0 else scraping
 	if into > 0.0:
 		wall_hit = into
-		var contact := Vector2(n.dot(side()), n.dot(forward()))
-		v -= n * into * 1.25
-		v *= 1.0 - minf(into * 0.018, 0.45)
-		set_velocity(v)
-		yaw_rate *= 0.55
-		_u_front = 0.0
-		_u_rear = 0.0
-		# Nudge the nose back along the track so the car never sticks to a barrier.
+		var bounce := lerpf(0.2, 0.06, clampf(into / 12.0, 0.0, 1.0))
+		var lever := r.x * n.z - r.z * n.x
+		var jn := (1.0 + bounce) * into / (1.0 / MASS + lever * lever / INERTIA)
+		var slide := along.length()
+		var jt := minf(0.3 * jn, slide * MASS * 0.3)
+		var impulse := -n * jn - (along / slide if slide > 0.001 else Vector3.ZERO) * jt
+		v += impulse / MASS
+		impulse.y = 0.0
+		var turn := clampf((r.x * impulse.z - r.z * impulse.x) / INERTIA * 0.45, -4.0, 4.0)
+		var hard := clampf(into * 0.05 + absf(turn) * 0.25 - 0.1, 0.0, 1.0)
+		upset(turn, 0.0, 0.1 + hard * 0.8, hard)
+		if into > 14.0:
+			hop(minf((into - 14.0) * 0.06, 1.0))
+	v -= n * maxf(v.dot(n), 0.0)
+	# Crumpling and friction take speed with them.
+	v *= 1.0 - clampf((into - 3.0) * 0.006, 0.0, 0.3)
+	set_velocity(v)
+	_u_front = 0.0
+	_u_rear = 0.0
+	if into > 0.6:
+		impacted.emit(into, toward)
+	if into < 4.0:
+		# Nudge the nose back along the track so a scrape never sticks.
 		var want := track.yaw_at(s)
-		if absf(angle_difference(yaw, want)) < 1.8:
-			yaw = lerp_angle(yaw, want, clampf(0.04 + into * 0.01, 0.0, 0.2))
-		if into > 0.6:
-			impacted.emit(into, contact)
+		if absf(angle_difference(yaw, want)) < 1.0:
+			yaw = lerp_angle(yaw, want, 0.04)
 
 func _update_gearbox(dt: float) -> void:
 	var v := absf(vx)
@@ -667,4 +747,4 @@ func update_visuals(delta: float, led_on: bool, near: bool) -> void:
 	visual.set_ghost(ghost)
 	visual.update_visual(delta, vx + _u_rear * 0.5, steer, drs_open, led_on, self if near else null)
 	var smoking := near and damage_mode >= DamageModel.Mode.STANDARD and (damage.heat > 0.25 or damage.zones[DamageModel.Zone.ENGINE_COVER] < 0.3)
-	fx.update_fx(speed(), wetness, on_kerb, lockup or wheelspin, near, smoking)
+	fx.update_fx(speed(), wetness, on_kerb, lockup or wheelspin or rubbing > 0.0 or (spinning and speed() > 8.0), near, smoking, scraping > 0.0)

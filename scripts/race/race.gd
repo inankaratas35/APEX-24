@@ -3,9 +3,6 @@ extends Node3D
 
 const HUD := preload("res://scripts/ui/hud.gd")
 const ROLLOVER_WAIT := 3.0
-## Sideways speed between two cars that makes their wheels lock and throws one: a real
-## swerve into another car, not the rubbing that goes on all the way round a lap.
-const INTERLOCK_SWIPE := 11.0
 const RECOVER_GHOST := 3.0
 const PAUSE := preload("res://scripts/ui/pause_menu.gd")
 
@@ -29,6 +26,7 @@ var debris: DebrisPool
 var guide: RacingLineRenderer
 var pit: PitSystem
 var ghosts: SmartGhostDirector
+var contacts := ContactSolver.new()
 var damage_mode: int = DamageModel.Mode.STANDARD
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
@@ -164,9 +162,6 @@ func _exit_tree() -> void:
 func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> void:
 	if hit > 5.0:
 		car.hit_timer = 1.5
-	if authority and hit > 20.0 and not car.air:
-		var towards := signf(local.x + 0.001)
-		car.launch(1.5 + (hit - 20.0) * 0.2, 0.3, towards * 1.4, towards * 0.8)
 	if car == local_car() and audio != null:
 		audio.impact(hit)
 	if debris != null:
@@ -175,21 +170,47 @@ func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> v
 	if authority:
 		car.damage.impact(hit, local, damage_mode, false)
 
-## Two cars touched; `n` points from the first to the second.
-func _on_car_contact(a: FormulaCarController, b: FormulaCarController, n: Vector3, closing: float) -> void:
-	if closing > 8.0:
+## Two cars touched: the solver has moved them; this is the damage, noise and sparks.
+func _on_car_contact(hit: Dictionary) -> void:
+	var a: FormulaCarController = hit["a"]
+	var b: FormulaCarController = hit["b"]
+	var approach: float = hit["approach"]
+	if approach > 8.0:
 		a.hit_timer = 1.5
 		b.hit_timer = 1.5
+	# Rubbing is heard and felt too, just faintly.
+	var loudness := approach + float(hit["slide"]) * 0.06
 	var me := local_car()
 	if a == me or b == me:
 		if audio != null:
-			audio.impact(closing)
-		driver_input.bump(closing)
-	if debris != null and closing > 3.0:
-		debris.spark((a.position + b.position) * 0.5 + Vector3.UP * 0.4, a.yaw)
-	if authority:
-		a.damage.impact(closing, Vector2(n.dot(a.side()), n.dot(a.forward())), damage_mode, true)
-		b.damage.impact(closing, Vector2(-n.dot(b.side()), -n.dot(b.forward())), damage_mode, true)
+			audio.impact(loudness)
+		driver_input.bump(loudness)
+	if debris != null and loudness > 2.0:
+		debris.spark(hit["point"], a.yaw)
+	if not authority:
+		return
+	_damage_from(a, int(hit["zone_a"]), int(hit["kind_b"]), hit)
+	_damage_from(b, int(hit["zone_b"]), int(hit["kind_a"]), hit)
+
+## `zone` of `car` met a part of kind `from`.
+func _damage_from(car: FormulaCarController, zone: int, from: int, hit: Dictionary) -> void:
+	var speed: float = float(hit["approach"]) + float(hit["slide"]) * 0.1
+	var wheel := zone >= DamageModel.Zone.WHEEL_FL
+	# A wing's end plate is a blade to a tyre.
+	if wheel and from == ContactSolver.Kind.WING_TIP:
+		car.damage.cut(zone, speed, damage_mode)
+		return
+	car.damage.strike(zone, speed, damage_mode)
+	# The blow carries on into what the struck part is bolted to.
+	match zone:
+		DamageModel.Zone.FRONT_WING_L, DamageModel.Zone.FRONT_WING_R:
+			if not hit["soft"]:
+				car.damage.strike(DamageModel.Zone.NOSE, speed, damage_mode)
+		DamageModel.Zone.REAR_WING:
+			car.damage.strike(DamageModel.Zone.FLOOR, speed, damage_mode)
+			car.damage.strike(DamageModel.Zone.ENGINE_COVER, speed, damage_mode)
+		DamageModel.Zone.SIDEPOD_L, DamageModel.Zone.SIDEPOD_R:
+			car.damage.strike(DamageModel.Zone.FLOOR, speed, damage_mode)
 
 func _on_damage(lost: float, car: FormulaCarController) -> void:
 	if debris != null and lost > 0.05:
@@ -210,28 +231,32 @@ func _on_detached(zone: int, car: FormulaCarController) -> void:
 		audio.play("crash_heavy", -3.0, 1.15)
 		audio.play("crash_light", -2.0, 0.72)
 
-## A car has run into a piece of another one.
+## A car has run into a piece of another one: a jolt and some damage.  Only something as
+## heavy as a wheel, met very fast, can throw the car.
 func _on_debris_hit(car: FormulaCarController, slot: int, closing: float) -> void:
 	if closing < 4.0:
 		return
 	var piece: Dictionary = track_debris.slots[slot]
-	var big: bool = piece["big"]
+	var zone: int = piece["zone"]
+	var wheel := zone >= DamageModel.Zone.WHEEL_FL
+	var weight := 1.0 if wheel else (0.6 if piece["big"] else 0.3)
 	var right := signf((track_debris.position_of(slot) - car.position).dot(car.side()) + 0.001)
-	var weight := 1.0 if big else 0.6
-	car.damage.wear(DamageModel.Zone.FRONT_WING_R if right > 0.0 else DamageModel.Zone.FRONT_WING_L, 0.005 * closing * weight, damage_mode)
-	car.damage.wear(DamageModel.Zone.FLOOR, 0.003 * closing * weight, damage_mode)
-	if big and closing > 35.0:
-		car.damage.wear(DamageModel.Zone.WHEEL_FR if right > 0.0 else DamageModel.Zone.WHEEL_FL, 0.004 * closing, damage_mode)
-	car.tyres.wear = minf(car.tyres.wear + 0.0012 * closing, 1.0)
-	car.upset(-right * 0.012 * closing * weight, -right * 0.02 * closing * weight, 0.5)
-	car.vx *= 1.0 - (0.06 if big else 0.02)
-	if big and closing >= TrackDebrisManager.LAUNCH_SPEED:
-		var extra := (closing - TrackDebrisManager.LAUNCH_SPEED) * 0.06
-		# Nose up, a spin or a flip, depending on how it was caught.
-		match (slot + car.driver_index) % 3:
-			0: car.launch(3.5 + extra, 1.6, -right * 0.5, -right * 0.6)
-			1: car.launch(2.0 + extra, 0.4, -right * 0.8, -right * 3.2)
-			_: car.launch(5.0 + extra, 0.8, -right * 4.5, -right * 1.0)
+	car.damage.wear(DamageModel.Zone.FRONT_WING_R if right > 0.0 else DamageModel.Zone.FRONT_WING_L, 0.004 * closing * weight, damage_mode)
+	car.damage.wear(DamageModel.Zone.FLOOR, 0.004 * closing * weight, damage_mode)
+	# Carbon shards under a tyre at speed cut it.
+	if piece["big"] and closing > 35.0:
+		car.damage.wear(DamageModel.Zone.WHEEL_FR if right > 0.0 else DamageModel.Zone.WHEEL_FL, 0.004 * closing * weight, damage_mode)
+	car.tyres.wear = minf(car.tyres.wear + 0.0012 * closing * weight, 1.0)
+	car.upset(-right * 0.006 * closing * weight, -right * 0.01 * closing * weight, 0.3, clampf(closing * weight / 90.0, 0.0, 0.8))
+	car.kickback(-right * 0.0006 * closing * weight)
+	car.vx *= 1.0 - 0.04 * weight
+	var up := minf(closing * weight * 0.025, 1.0)
+	if wheel:
+		up = maxf((closing - 25.0) * 0.12, up)
+	if up > ContactSolver.CLIMB_AIR:
+		car.launch(up, 0.1 * up, -right * 0.08 * up, 0.0)
+	else:
+		car.hop(up)
 	_impact_effects(car, closing)
 
 ## Sound, sparks and rumble for a knock on one car.
@@ -447,6 +472,7 @@ func _apply_remote(car: FormulaCarController, state: Dictionary, delta: float) -
 	car.drs_open = flags & 1 != 0
 	car.brake = 1.0 if flags & 2 != 0 else 0.0
 	car.lockup = flags & 4 != 0
+	car.spinning = state["shaken"]
 	car.air = flags & 32 != 0
 	car.roof_scrape = flags & 128 != 0
 	car.air_roll = state["roll"]
@@ -475,73 +501,14 @@ func _update_draft() -> void:
 					best = maxf(best, 1.0 - gap / 38.0)
 		car.draft = best
 
-## Two circles per car.  The host moves both cars, a client only moves its own.
+## The host moves both cars, a client only moves its own.
 func _collide(active: Array, both: bool) -> void:
-	for a_index in active:
-		var a: FormulaCarController = cars[a_index]
-		for b_index in cars.size():
-			if b_index == a_index or (both and b_index < a_index):
-				continue
-			var b: FormulaCarController = cars[b_index]
-			# Cars in the pit lane pass through each other.
-			if a.air or b.air or a.ghost or b.ghost or a.merging or b.merging or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE:
-				continue
-			if a.position.distance_squared_to(b.position) > 36.0 or absf(a.position.y - b.position.y) > 2.0:
-				continue
-			for oa in [1.45, -1.35]:
-				for ob in [1.45, -1.35]:
-					var diff: Vector3 = (b.position + b.forward() * ob) - (a.position + a.forward() * oa)
-					diff.y = 0.0
-					var dist := diff.length()
-					if dist >= 1.96 or dist < 0.001:
-						continue
-					var n := diff / dist
-					var overlap := 1.96 - dist
-					var closing := (a.velocity() - b.velocity()).dot(n)
-					if both:
-						a.position -= n * overlap * 0.5
-						b.position += n * overlap * 0.5
-					else:
-						a.position -= n * overlap
-					if closing > 1.5:
-						_contact_dynamics(a, b, n, closing, oa, ob, both)
-						_on_car_contact(a, b, n, closing)
-					if closing > 0.0:
-						a.set_velocity(a.velocity() - n * closing * 0.6)
-						if both:
-							b.set_velocity(b.velocity() + n * closing * 0.6)
+	for hit: Dictionary in contacts.collide(cars, active, both, _solid_pair):
+		_on_car_contact(hit)
 
-## What a blow does to balance: a knock at one end turns the car, wheel against wheel
-## can send it into the air.  A client only unsettles its own car.
-func _contact_dynamics(a: FormulaCarController, b: FormulaCarController, n: Vector3, closing: float, oa: float, ob: float, both: bool) -> void:
-	_knock(a, -n, oa, closing)
-	if not both:
-		return
-	_knock(b, n, ob, closing)
-	var along := (b.position - a.position).dot(a.forward())
-	var across := (b.position - a.position).dot(a.side())
-	var sideways := absf((a.velocity() - b.velocity()).dot(a.side()))
-	# Open wheels side by side and a wheelbase apart: the tyres lock into each other.
-	var interlock := absf(across) > 1.3 and absf(across) < 2.2 and absf(along) > 1.6 and absf(along) < 4.0
-	var rear := a if along > 0.0 else b
-	var front := b if along > 0.0 else a
-	if interlock and sideways > INTERLOCK_SWIPE and rear.speed() > 35.0:
-		var towards := signf((front.position - rear.position).dot(rear.side()))
-		rear.launch(2.0 + sideways * 0.25, 0.7, -towards * (1.0 + sideways * 0.22), -towards * 0.5)
-	elif closing > 16.0:
-		rear.launch(2.0 + (closing - 16.0) * 0.2, 0.9, randf_range(-1.0, 1.0), 0.0)
-		front.upset(randf_range(-1.2, 1.2), 0.0, 0.8)
-
-func _knock(car: FormulaCarController, push: Vector3, offset: float, closing: float) -> void:
-	if car.unsettled() > 0.2 or closing < 2.5:
-		return
-	var sideways := push.dot(car.side())
-	if absf(sideways) < 0.35:
-		return
-	# Computer drivers get a gentler version so a pack does not spin itself out.
-	var scale := 0.45 if car.pit_computer else 1.0
-	var yaw_kick := clampf(offset * sideways * closing * 0.13, -1.8, 1.8) * scale
-	car.upset(yaw_kick, -sideways * closing * 0.05 * scale, 0.3 + minf(closing * 0.03, 0.4))
+## Ghosts, merging cars and cars in the pit lane pass through each other.
+func _solid_pair(a: FormulaCarController, b: FormulaCarController) -> bool:
+	return not (a.ghost or b.ghost or a.merging or b.merging or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE)
 
 func _send_snapshots() -> void:
 	var body := StreamPeerBuffer.new()
@@ -616,6 +583,15 @@ func _reconcile(state: Dictionary, ack: int) -> void:
 		me.air_roll = state["roll"]
 		me.air_pitch = state["pitch"]
 		me.pose()
+		_history.clear()
+		return
+	# So is a slide after a blow: predicting it here would give a different crash.
+	if state["shaken"]:
+		me.position = me.position.lerp(state["pos"], 0.5)
+		me.yaw = lerp_angle(me.yaw, state["yaw"], 0.5)
+		me.vx = state["vx"]
+		me.vy = state["vy"]
+		me.yaw_rate = state["yaw_rate"]
 		_history.clear()
 		return
 	if not _history.has(ack):

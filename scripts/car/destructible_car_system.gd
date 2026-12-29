@@ -110,8 +110,10 @@ func _leak(zone: int, on: bool) -> void:
 	_car.add_child(puff)
 	_vapour[zone] = puff
 
-## How far a bent zone has sagged.
+## How far a bent zone has sagged; a flat tyre sits lower still.
 func drop(zone: int) -> float:
+	if zone >= DamageModel.Zone.WHEEL_FL and _health[zone] <= DamageModel.PUNCTURE_BELOW and _health[zone] > 0.0:
+		return -0.07
 	var bend := clampf((SCUFFED - _health[zone]) / (SCUFFED - DamageModel.DETACH_BELOW), 0.0, 1.0)
 	return (BEND[zone][1] as Vector3).y * bend
 

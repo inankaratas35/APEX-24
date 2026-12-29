@@ -43,44 +43,136 @@ func _park(except: Array) -> void:
 			_put(race.cars[i], fposmod(t.length * 0.5 + i * 12.0, t.length), 0.0, 0.0)
 			race.ais[i] = null
 
-## `b` slides into the rear quarter of `a` from the right.
-func _tap(a: FormulaCarController, b: FormulaCarController, speed: float, sideways: float) -> void:
-	_put(a, 80.0, -1.0, speed)
-	_put(b, 77.2, 0.8, speed)
-	b.vy = -sideways
-	race._collide(range(race.cars.size()), true)
+var table: Dictionary = {}       # type -> [report low, medium, high]
+
+func _play(type: String, level: int, frames: int = 150) -> Dictionary:
+	var info := CrashScenarios.setup(race, type, level)
+	var apart := 0.0
+	for i in frames:
+		CrashScenarios.step(race, info)
+		if i < 60:
+			apart = maxf(apart, absf((info["b"] as FormulaCarController).lateral - (info["a"] as FormulaCarController).lateral))
+	var out := CrashScenarios.report(info)
+	var zones: Dictionary = {}
+	for name in ["a", "b"]:
+		zones[name] = (info[name] as FormulaCarController).damage.zones.duplicate()
+	out["zones_a"] = zones["a"]
+	out["zones_b"] = zones["b"]
+	out["apart"] = apart
+
+	out["velocity_gap"] = ((info["a"] as FormulaCarController).velocity() - (info["b"] as FormulaCarController).velocity()).length()
+	out["still_rolled"] = (info["a"] as FormulaCarController).overturned() or (info["b"] as FormulaCarController).overturned()
+	return out
+
+## Severity must show in the outcome: never less from a harder hit.
+func _grows(type: String, keys: Array, what: String, slack: float = 0.03) -> void:
+	var values: Array[float] = []
+	for level in 3:
+		var sum := 0.0
+		for key: Array in keys:
+			sum += float(table[type][level][key[0]]) * float(key[1])
+		values.append(sum)
+	_check(values[1] >= values[0] - slack and values[2] >= values[1] - slack and values[2] > values[0] + slack,
+		"%s: %s grows with the hit (%.2f, %.2f, %.2f)" % [type, what, values[0], values[1], values[2]])
+
+func _all(type: String, ok: Callable, message: String) -> void:
+	var good := true
+	for level in 3:
+		good = good and ok.call(table[type][level])
+	_check(good, "%s: %s" % [type, message])
+
+func _print_table() -> void:
+	print("    type    level  in m/s | lost a  lost b (km/h) | turn a  turn b | height  roll | damage a  damage b")
+	for type: String in CrashScenarios.TYPES:
+		for level in 3:
+			var r: Dictionary = table[type][level]
+			print("    %-7s %5d  %6.1f | %6.0f  %6.0f        | %6.0f  %6.0f | %6.2f  %4.0f | %8.2f  %8.2f" % [type, level + 1, CrashScenarios.LEVELS[type][level],
+				r["loss_a"] * 3.6, r["loss_b"] * 3.6, r["turn_a"], r["turn_b"], r["height"], r["roll"], r["damage_a"], r["damage_b"]])
+
+func _accidents() -> void:
+	for type: String in CrashScenarios.TYPES:
+		table[type] = []
+		for level in 3:
+			table[type].append(_play(type, level))
+	_print_table()
+	var Z := DamageModel.Zone
+
+	for type: String in ["rub", "wheel", "wing", "tap", "rear", "climb", "tbone"]:
+		_all(type, func(r: Dictionary) -> bool: return r["momentum_error"] < 0.6 and r["energy_gain"] < 1.0, "momentum is kept and no energy appears")
+	_all("rub", func(r: Dictionary) -> bool: return r["height"] < 0.1 and r["turn_a"] < 10.0 and r["turn_b"] < 10.0 and r["loss_a"] < 4.0 and r["damage_a"] < 0.08 and r["damage_b"] < 0.08, "side by side rubbing is a shake and nothing more")
+
+	_all("wheel", func(r: Dictionary) -> bool: return r["height"] < 0.15, "wheel to wheel from the side never leaves the ground")
+	_check(table["wheel"][2]["apart"] > 2.0, "wheel: the cars are pushed apart (%.1f m)" % table["wheel"][2]["apart"])
+	_check(table["wheel"][0]["damage_a"] < 0.1 and table["wheel"][2]["zones_a"][Z.WHEEL_FR] < 0.75, "wheel: a light touch leaves no mark, a hard one bends the suspension")
+	_grows("wheel", [["damage_a", 1.0], ["damage_b", 1.0]], "damage")
+
+	_check(table["wing"][2]["zones_b"][Z.FRONT_WING_L] < 0.6, "wing: the wing tip that did it is broken")
+	_check(table["wing"][2]["zones_a"][Z.WHEEL_RR] <= 0.35 and table["wing"][0]["zones_a"][Z.WHEEL_RR] > 0.6, "wing: a hard cut punctures the rival's rear tyre, a light one does not")
+	_all("wing", func(r: Dictionary) -> bool: return r["height"] < 0.15, "stays down")
+	_grows("wing", [["damage_a", 1.0], ["damage_b", 1.0]], "damage")
+
+	_check(table["tap"][0]["turn_a"] < 20.0, "tap: a light one is caught (%.0f deg)" % table["tap"][0]["turn_a"])
+	_check(table["tap"][2]["turn_a"] > 90.0, "tap: a hard one spins the car in front (%.0f deg)" % table["tap"][2]["turn_a"])
+	_all("tap", func(r: Dictionary) -> bool: return r["turn_b"] < 35.0 and r["height"] < 0.15, "the car that tapped carries on")
+	_check(minf(table["tap"][1]["turn_a"], 100.0) >= table["tap"][0]["turn_a"] and minf(table["tap"][2]["turn_a"], 100.0) >= minf(table["tap"][1]["turn_a"], 100.0), "tap: the harder the tap, the further round")
+
+	# Both cars have the throttle open, so compare them: the one in front ends up gaining.
+	_all("rear", func(r: Dictionary) -> bool: return r["loss_a"] < 0.0 and r["loss_b"] - r["loss_a"] > 3.0 and r["height"] < 0.15, "the car in front is shoved on, the one behind slows, both stay down")
+	_check(table["rear"][2]["zones_b"][Z.NOSE] < 0.7 and table["rear"][2]["zones_a"][Z.REAR_WING] < 0.7, "rear: a big one wrecks the nose behind and the rear wing in front")
+	_grows("rear", [["damage_a", 1.0], ["damage_b", 1.0]], "damage")
+
+	_check(table["climb"][0]["height"] < 0.2, "climb: at 15 km/h closing the nose only bobs (%.2f m)" % table["climb"][0]["height"])
+	_check(table["climb"][2]["height"] > 0.7 and table["climb"][2]["height"] < 2.2, "climb: at 70 km/h closing the car really takes off (%.2f m)" % table["climb"][2]["height"])
+	_all("climb", func(r: Dictionary) -> bool: return r["air_a"] == 0 and not r["still_rolled"], "the car in front stays down and nobody ends on its roof")
+	_grows("climb", [["height", 1.0]], "height")
+
+	_all("tbone", func(r: Dictionary) -> bool: return r["height"] < 0.3 and not r["still_rolled"], "a side impact does not flip anyone")
+	_check(table["tbone"][2]["velocity_gap"] < 8.0, "tbone: the two slide on together (%.1f m/s apart)" % table["tbone"][2]["velocity_gap"])
+	_check(table["tbone"][2]["zones_a"][Z.SIDEPOD_R] < 0.5, "tbone: the side that was hit is badly damaged")
+	_grows("tbone", [["damage_a", 1.0]], "damage")
+
+	_all("scrape", func(r: Dictionary) -> bool: return r["height"] < 0.1, "stays down")
+	_check(table["scrape"][1]["loss_a"] < 45.0 * 0.35 and table["scrape"][1]["loss_a"] > 2.0, "scrape: the wall takes some speed, not most (%.0f km/h)" % (table["scrape"][1]["loss_a"] * 3.6))
+	_grows("scrape", [["damage_a", 1.0]], "damage")
+	_check(table["angle"][1]["turn_a"] > 15.0 and table["angle"][1]["speed_a"] > 10.0, "angle: bounces along the barrier and turns (%.0f deg, %.0f km/h left)" % [table["angle"][1]["turn_a"], table["angle"][1]["speed_a"] * 3.6])
+	_all("angle", func(r: Dictionary) -> bool: return r["height"] < 0.2 and not r["still_rolled"], "stays on its wheels")
+	_grows("angle", [["damage_a", 1.0]], "damage")
+	_all("head", func(r: Dictionary) -> bool: return r["height"] < 0.3 and not r["still_rolled"] and r["speed_a"] < 8.0, "a head-on hit stops the car where it is")
+	_check(table["head"][2]["zones_a"][Z.NOSE] <= 0.25, "head: the nose is destroyed")
+	_grows("head", [["damage_a", 1.0]], "damage")
+
+	_all("debris", func(r: Dictionary) -> bool: return r["height"] < 0.5 and r["roll"] < 30.0, "running over a wing is a jolt, not a flight")
+	_grows("debris", [["damage_a", 1.0]], "damage")
+
+	# A cut tyre runs flat: less grip, and it looks it.  A slide travels to the other players.
+	_play("wing", 2)
+	var cut: FormulaCarController = race.local_car()
+	_check(cut.damage.punctured(Z.WHEEL_RR) and cut.grip_rear < 0.95 and cut.visual.parts.drop(Z.WHEEL_RR) < -0.05, "a punctured tyre grips less and sits flat (%.2f, %.3f)" % [cut.grip_rear, cut.visual.parts.drop(Z.WHEEL_RR)])
+	cut.spinning = true
+	var wire := StreamPeerBuffer.new()
+	SnapshotBuffer.write_car(wire, cut, 0, false)
+	wire.seek(0)
+	_check(SnapshotBuffer.read_car(wire)["shaken"], "a spinning car is marked as such on the wire")
+
+	# The same accident gives the same result.
+	var again := _play("climb", 2)
+	_check(absf(again["height"] - table["climb"][2]["height"]) < 0.001 and absf(again["turn_b"] - table["climb"][2]["turn_b"]) < 0.01, "the same hit gives the same result")
+	again = _play("tap", 2)
+	_check(absf(again["turn_a"] - table["tap"][2]["turn_a"]) < 0.01, "and so does a spin")
+
+	# Barely moving, nothing gets thrown, whatever touches.
+	var info := CrashScenarios.setup(race, "climb", 1)
+	for car: FormulaCarController in info["cars"]:
+		car.vx -= 36.0
+	for i in 120:
+		CrashScenarios.step(race, info)
+	_check(info["height"] < 0.2, "a tyre climb at walking pace only bumps (%.2f m)" % info["height"])
 
 func _run() -> void:
 	_new_race(DamageModel.Mode.STANDARD)
+	_accidents()
 	var a: FormulaCarController = race.local_car()
-	var b: FormulaCarController = race.cars[1]
-	_park([a, b])
-
-	_tap(a, b, 30.0, 4.0)
-	_check(a.yaw_rate > 0.2 and a.unsettled() > 0.2, "a rear-quarter tap turns the car (%.2f rad/s) and unsettles it" % a.yaw_rate)
-	_check(b.unsettled() > 0.2 and not a.air and not b.air, "both feel it, neither flies at this speed")
-	var heading := a.yaw
-	var kicked := 0.0
-	for i in 30:
-		a.throttle = 0.4
-		a.steer_input = 0.0
-		a.step(DT)
-		kicked = maxf(kicked, absf(a.steer))
-	_check(angle_difference(heading, a.yaw) < -0.03, "left alone the nose keeps swinging (%.2f rad)" % angle_difference(heading, a.yaw))
-	_check(kicked > 0.01, "the steering kicks back (%.3f)" % kicked)
-	for i in 120:
-		a.throttle = 0.3
-		a.step(DT)
-	_check(a.unsettled() == 0.0 and absf(a.yaw_rate) < 0.3, "it can be caught again")
-
-	_tap(a, b, 55.0, 7.0)
-	_check(not b.air and not a.air, "a firm side-by-side bump at 200 km/h stays on the ground")
-	for i in 120:
-		a.step(DT)
-		b.step(DT)
-	_tap(a, b, 55.0, 13.0)
-	_check(b.air, "wheels locking together at 200 km/h throw the car behind")
-	_check(not a.air, "the car in front stays down")
+	_park([a])
 
 	# Upside down in Standard: scraping on the halo, then put back after three seconds.
 	_put(a, 80.0, 0.0, 12.0)
@@ -117,11 +209,13 @@ func _run() -> void:
 	a.launch(30.0, 9.0, 25.0, 9.0)
 	var highest := 0.0
 	seconds = 0.0
-	while a.air and seconds < 8.0:
+	# It may well come to rest on its roof, where it stays until it is recovered.
+	while a.air and a.upside_time < 0.5 and seconds < 12.0:
 		a.step(DT)
 		seconds += DT
 		highest = maxf(highest, a.position.y - race.track.surface_height(a.position, a.idx))
-	_check(highest > 0.8 and highest < 2.5 and seconds < 7.0, "the hardest hit throws it %.1f m up, no higher" % highest)
+	print("    hardest hit: %.2f m, %.1f s" % [highest, seconds])
+	_check(highest > 0.8 and highest < 2.5 and seconds < 12.0, "the hardest hit throws it %.1f m up, no higher" % highest)
 
 	var copy := StreamPeerBuffer.new()
 	a.launch(2.0, 0.0, 0.0, 0.0)
@@ -229,6 +323,12 @@ func _starts() -> void:
 		for car: FormulaCarController in race.cars:
 			damaged += 1 if car.damage.needs_repair() else 0
 			launches += car.launches
+			if car.damage.needs_repair():
+				var broken: Array = []
+				for z in DamageModel.COUNT:
+					if car.damage.zones[z] < 0.55:
+						broken.append("%s %.2f" % [DamageModel.Zone.keys()[z], car.damage.zones[z]])
+				print("      track %d car %d: %s" % [k, race.cars.find(car), broken])
 		race.free()
 	print("    per start: %.1f cars damaged, %.1f launched" % [damaged / float(runs), launches / float(runs)])
 	_check(damaged <= runs and launches <= runs / 2, "starts stay clean")

@@ -56,7 +56,8 @@ static func write_car(buffer: StreamPeerBuffer, car: FormulaCarController, compl
 	buffer.put_data(car.damage.to_bytes())
 	buffer.put_u8(car.tyres.compound)
 	buffer.put_u8(int(clampf(car.tyres.wear, 0.0, 1.0) * 255.0))
-	buffer.put_u8(car.pit_state | (4 if car.troll_timer > 0.0 else 0) | (16 if car.ghost else 0) | (car.next_compound << 5))
+	var shaken := car.spinning or car.shock > 0.25
+	buffer.put_u8(car.pit_state | (4 if car.troll_timer > 0.0 else 0) | (8 if shaken else 0) | (16 if car.ghost else 0) | (car.next_compound << 5))
 	buffer.put_u8(int(clampf(car.pit_timer, 0.0, 25.0) * 10.0))
 	for angle in [car.air_roll, car.air_pitch]:
 		buffer.put_8(int(clampf(wrapf(angle, -PI, PI) / PI, -1.0, 1.0) * 127.0))
@@ -76,6 +77,7 @@ static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	var pit_byte := buffer.get_u8()
 	state["pit"] = pit_byte & 3
 	state["troll"] = pit_byte & 4 != 0
+	state["shaken"] = pit_byte & 8 != 0
 	state["ghost"] = pit_byte & 16 != 0
 	state["next_compound"] = pit_byte >> 5
 	state["pit_timer"] = buffer.get_u8() / 10.0

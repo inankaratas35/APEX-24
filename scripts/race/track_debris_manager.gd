@@ -107,10 +107,14 @@ func spawn(zone: int, car: FormulaCarController) -> Dictionary:
 	var heading := Basis(Vector3.UP, car.yaw)
 	var event := {"type": "debris", "slot": spawned % MAX, "zone": zone, "car": car.driver_index,
 		"pos": car.position + heading * part_centre(zone) + Vector3.UP * 0.15, "yaw": car.yaw,
-		"vel": car.velocity() * 0.65 + car.side() * side * randf_range(2.0, 6.0) + Vector3.UP * randf_range(2.0, 4.5),
-		"spin": Vector3(randf_range(-7, 7), randf_range(-7, 7), randf_range(-7, 7))}
+		# The same crash throws the same pieces the same way.
+		"vel": car.velocity() * 0.65 + car.side() * side * _spread(zone, car, 1, 2.0, 6.0) + Vector3.UP * _spread(zone, car, 2, 2.0, 4.5),
+		"spin": Vector3(_spread(zone, car, 3, -7, 7), _spread(zone, car, 4, -7, 7), _spread(zone, car, 5, -7, 7))}
 	place(event, car)
 	return event
+
+static func _spread(zone: int, car: FormulaCarController, k: int, low: float, high: float) -> float:
+	return lerpf(low, high, fposmod(zone * 0.377 + car.driver_index * 0.611 + k * 0.273 + car.speed() * 0.013, 1.0))
 
 ## Puts a piece into its slot, reusing the oldest one when all are out.
 func place(event: Dictionary, car: FormulaCarController) -> void:

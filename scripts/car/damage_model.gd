@@ -12,6 +12,15 @@ const COUNT := 12
 const BYTES := COUNT + 1        # zones plus engine heat on the wire
 const WALL_THRESHOLD := 3.2     # m/s into the barrier below which only paint suffers
 const CAR_THRESHOLD := 6.0
+## Per zone, for a blow from another car: [closing speed it shrugs off, loss per m/s above].
+const STRIKES := {
+	Zone.FRONT_WING_L: [5.0, 0.1], Zone.FRONT_WING_R: [5.0, 0.1], Zone.NOSE: [7.0, 0.06],
+	Zone.REAR_WING: [6.0, 0.06], Zone.SIDEPOD_L: [6.5, 0.04], Zone.SIDEPOD_R: [6.5, 0.04],
+	Zone.ENGINE_COVER: [8.0, 0.03], Zone.FLOOR: [8.0, 0.03], Zone.WHEEL_FL: [6.0, 0.07],
+	Zone.WHEEL_FR: [6.0, 0.07], Zone.WHEEL_RL: [6.0, 0.07], Zone.WHEEL_RR: [6.0, 0.07],
+}
+const PUNCTURE_BELOW := 0.35    # a wheel this damaged runs on a flat tyre
+const CUT_SPEED := 6.0          # m/s at which a wing's end plate slices a tyre open
 const DETACH_BELOW := 0.25
 const DIRECT_BLOW := 0.6        # this much lost in one hit tears the part off outright
 const BENT_WHEEL := 0.05
@@ -112,6 +121,47 @@ func impact(speed: float, local: Vector2, mode: int, from_car: bool) -> float:
 		detached.emit(zone)
 	return lost
 
+## A wing's end plate across a tyre: slow, it only scuffs; fast enough, the tyre is flat.
+func cut(wheel: int, speed: float, mode: int) -> void:
+	if mode == Mode.OFF or gone(wheel) or speed <= CUT_SPEED * 0.6:
+		return
+	var before := zones[wheel]
+	var after := PUNCTURE_BELOW - 0.05 if speed > CUT_SPEED else 1.0 - (speed - CUT_SPEED * 0.6) * 0.08
+	zones[wheel] = minf(before, after)
+	scratches = minf(scratches + speed * 0.015, 1.0)
+	changed.emit(before - zones[wheel])
+
+## A part hit by a part of another car at `speed` m/s.
+func strike(zone: int, speed: float, mode: int) -> float:
+	if mode == Mode.OFF or gone(zone):
+		return 0.0
+	scratches = minf(scratches + speed * 0.015, 1.0)
+	var rule: Array = STRIKES[zone]
+	var threshold: float = float(rule[0]) * (0.8 if mode == Mode.REALISTIC else 1.0)
+	if speed <= threshold:
+		changed.emit(0.0)
+		return 0.0
+	var before := zones.duplicate()
+	var torn: Array[int] = []
+	var blow: float = (speed - threshold) * float(rule[1]) * (1.35 if mode == Mode.REALISTIC else 1.0)
+	zones[zone] = maxf(zones[zone] - blow, 0.0)
+	if zones[zone] < DETACH_BELOW or blow >= DIRECT_BLOW:
+		_break(zone, mode, torn)
+	if torn.has(Zone.NOSE):
+		for wing in [Zone.FRONT_WING_L, Zone.FRONT_WING_R]:
+			if not gone(wing):
+				_break(wing, mode, torn)
+	var lost := 0.0
+	for i in COUNT:
+		lost += before[i] - zones[i]
+	changed.emit(lost)
+	for part in torn:
+		detached.emit(part)
+	return lost
+
+func punctured(wheel: int) -> bool:
+	return zones[wheel] <= PUNCTURE_BELOW and not gone(wheel)
+
 func _break(zone: int, mode: int, torn: Array[int]) -> void:
 	if zone >= Zone.WHEEL_FL and mode != Mode.REALISTIC:
 		zones[zone] = maxf(zones[zone], BENT_WHEEL)
@@ -179,8 +229,13 @@ func apply_to(car: FormulaCarController, mode: int) -> void:
 	var susp_r := (wheel[2] + wheel[3]) * 0.5
 	var front_missing := missing[0] + missing[1]
 	var rear_missing := missing[2] + missing[3]
-	car.grip_front = maxf(1.0 - k * (0.10 * front + 0.06 * susp_f + 0.14 * no_front) - 0.25 * front_missing, 0.25)
-	car.grip_rear = maxf(1.0 - k * (0.06 * susp_r + 0.10 * no_rear) - 0.25 * rear_missing, 0.3)
+	var flat_f := 0.0
+	var flat_r := 0.0
+	if k > 0.0:
+		flat_f = float(punctured(Zone.WHEEL_FL)) + float(punctured(Zone.WHEEL_FR))
+		flat_r = float(punctured(Zone.WHEEL_RL)) + float(punctured(Zone.WHEEL_RR))
+	car.grip_front = maxf(1.0 - k * (0.10 * front + 0.06 * susp_f + 0.14 * no_front) - 0.25 * front_missing - 0.12 * flat_f, 0.25)
+	car.grip_rear = maxf(1.0 - k * (0.06 * susp_r + 0.10 * no_rear) - 0.25 * rear_missing - 0.12 * flat_r, 0.3)
 	car.downforce_front = maxf(1.0 - k * (0.32 * front + 0.14 * floor_loss + 0.30 * no_front), 0.15)
 	car.downforce_rear = maxf(1.0 - k * (0.18 * tail + 0.14 * floor_loss + 0.28 * no_rear), 0.2)
 	car.drag_mult = 1.0 + k * (0.09 * front + 0.03 * (loss(Zone.SIDEPOD_L) + loss(Zone.SIDEPOD_R)))
@@ -189,7 +244,7 @@ func apply_to(car: FormulaCarController, mode: int) -> void:
 		car.power_mult = minf(car.power_mult, 0.45)
 	# The car drags towards whichever side is hurt.
 	car.steer_pull = k * (0.05 * (right - left) + 0.08 * (wheel[1] - wheel[0]) + 0.04 * (wheel[3] - wheel[2]))
-	car.bumpiness = minf(k * 1.6 * (susp_f + susp_r) + front_missing + rear_missing, 2.5)
+	car.bumpiness = minf(k * 1.6 * (susp_f + susp_r) + front_missing + rear_missing + flat_f + flat_r, 2.5)
 	car.drs_broken = k > 0.0 and zones[Zone.REAR_WING] < 0.65
 	if terminal(mode):
 		car.power_mult = 0.0

@@ -40,19 +40,42 @@ func _plan(cars: Array, line_d: float, limit: float, v: float) -> void:
 		if other == car:
 			continue
 		var gap: float = fposmod(other.s - car.s + track.length * 0.5, track.length) - track.length * 0.5
-		if gap < -10.0 or gap > 45.0:
+		# An accident is seen from much further off than ordinary traffic.
+		if gap < -10.0 or gap > (110.0 if _in_trouble(other) else 45.0):
 			continue
 		_nearby.append(other)
+		if _in_trouble(other) and gap > 4.0:
+			if absf(other.lateral - line_d) < 4.5:
+				var pass_d: float = other.lateral - 4.0 if other.lateral > 0.0 else other.lateral + 4.0
+				_desired = clampf(pass_d, -limit, limit) - line_d
+			continue
 		if gap < -6.0 or gap > 32.0:
 			continue
 		var side: float = other.lateral - car.lateral
-		if gap > 4.0:
+		if gap > 5.8:
 			# Closing on the car ahead: move to the freer side.
 			if absf(other.lateral - (line_d + _offset)) < 2.4 and other.speed() < v + 6.0:
 				var pass_d: float = other.lateral - 2.9 if other.lateral > 0.0 else other.lateral + 2.9
 				_desired = clampf(pass_d, -limit, limit) - line_d
-		elif absf(side) < 2.8:
+		elif absf(side) < 3.2:
 			_desired = clampf(car.lateral - signf(side + 0.001) * 1.6, -limit, limit) - line_d
+
+## Spinning, flying or crawling where it has no business to.
+func _in_trouble(other: FormulaCarController) -> bool:
+	return other.pit_state == PitSystem.State.NONE and not other.ghost and (other.spinning or other.air or (other.speed() < 12.0 and _go_time > 8.0))
+
+## Never turn into a car that is alongside: leave it a car's width and a bit.
+func _leave_room(target_d: float) -> float:
+	var track := car.track
+	for other in _nearby:
+		var gap: float = fposmod(other.s - car.s + track.length * 0.5, track.length) - track.length * 0.5
+		if absf(gap) > 5.8 or other.ghost or other.pit_state != PitSystem.State.NONE:
+			continue
+		if other.lateral > car.lateral:
+			target_d = minf(target_d, other.lateral - 3.0)
+		else:
+			target_d = maxf(target_d, other.lateral + 3.0)
+	return target_d
 
 ## Not every driver sees every piece in time.
 func notices(id: int) -> bool:
@@ -98,6 +121,15 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		_stuck = 0.0
 		return
 	var v := car.speed()
+	if car.spinning:
+		# Off the throttle, on the brakes, wheel into the slide.
+		car.throttle = 0.0
+		car.brake = 0.7
+		car.steer_input = clampf(atan2(car.vy, maxf(absf(car.vx), 1.0)) * 3.0, -1.0, 1.0)
+		car.drs_request = false
+		car.ers_request = false
+		_stuck = 0.0
+		return
 	var look := 8.0 + v * 0.30
 	var ahead_i := track.index_at(car.s + look)
 	var line_d := track.line[ahead_i]
@@ -116,14 +148,18 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		var side: float = other.lateral - car.lateral
 		# Never arrive faster than the car directly ahead can be slowed to.
 		# A stranded ghost can be driven straight through.
-		if gap > 0.0 and gap < 36.0 and absf(side) < 2.1 and not (other.ghost and other.speed() < 12.0):
+		var trouble := _in_trouble(other)
+		if gap > 0.0 and gap < (100.0 if trouble else 36.0) and absf(side) < (3.5 if trouble else 2.1) and not (other.ghost and other.speed() < 12.0):
 			# A ghost opens up the gap it needs to turn solid again.
-			var keep := 8.2 if car.ghost else 6.5
+			# Leave more in hand the faster the two are going.
+			var keep := 8.2 if car.ghost else (10.0 if trouble else 6.8 + v * 0.03)
 			var room := maxf(gap - keep, 0.0)
-			follow_speed = minf(follow_speed, sqrt(other.speed() * other.speed() + 2.0 * 11.0 * room) - (2.0 if gap < keep else 0.0))
+			# What counts is how fast it is getting down the road, not sliding across it.
+			var ahead: float = maxf(other.velocity().dot(track.tangent[other.idx]), 0.0)
+			follow_speed = minf(follow_speed, sqrt(ahead * ahead + 2.0 * 11.0 * room) - (2.0 if gap < keep else 0.0))
 
 	_offset = move_toward(_offset, _desired, dt * 4.5)
-	var target_d := clampf(line_d + _offset, -limit, limit)
+	var target_d := clampf(_leave_room(line_d + _offset), -limit, limit)
 	var pit_distance := -1.0
 	if car.pit_request:
 		var before := fposmod(track.pit_start - car.s, track.length)
@@ -160,7 +196,8 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		car.brake = 0.0
 	else:
 		car.throttle = 0.25 if error > -1.5 else 0.0
-		car.brake = 0.0 if error > -1.5 else clampf(-error * 0.14, 0.0, 1.0)
+		# Stamp on the brakes when it is the car ahead that demands it.
+		car.brake = 0.0 if error > -1.5 else clampf(-error * (0.35 if want == follow_speed else 0.14), 0.0, 1.0)
 	var straight := absf(track.curvature[ahead_i]) < 0.003
 	car.drs_request = straight
 	car.ers_request = straight and car.ers > 0.35

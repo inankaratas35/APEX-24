@@ -103,22 +103,29 @@ func _run() -> void:
 	_check(front < 0.95 and b.damage.zones[DamageModel.Zone.FLOOR] < 0.95 and b.tyres.wear > 0.02, "front wing %.2f, floor %.2f and tyres %.2f damaged" % [front, b.damage.zones[DamageModel.Zone.FLOOR], b.tyres.wear])
 	_check(b.unsettled() > 0.0 and not b.air, "it is jolted but not launched at 108 km/h")
 
-	# At over 180 km/h the same piece throws the car.
+	# Flat out over the same piece: a harder jolt and a cut tyre, but no flight.
 	await _physics(3.0)
 	b.damage.repair()
 	_check(b.visual.parts.zone_visible(DamageModel.Zone.FRONT_WING_L) and b.grip_front == 1.0, "repair puts car B right again")
 	var before := b.launches
 	_check(_drive_over(b, wing, 62.0), "car B hits it again, flat out")
-	_check(b.air and b.launches == before + 1, "a big piece at 220 km/h launches the car")
+	_check(not b.air and b.launches == before and b.unsettled() > 0.0, "a wing at 220 km/h shakes the car without throwing it")
+	_check(minf(b.damage.zones[DamageModel.Zone.WHEEL_FL], b.damage.zones[DamageModel.Zone.WHEEL_FR]) < 0.95 and b.damage.zones[DamageModel.Zone.FLOOR] < 0.9, "it costs floor and tyre")
+
+	# A loose wheel is heavy enough to lift it.
+	await _physics(1.0)
+	var wheel: int = debris.spawn(DamageModel.Zone.WHEEL_FL, a)["slot"]
+	await _physics(3.0)
+	b.damage.repair()
+	_check(_drive_over(b, wheel, 70.0), "car B runs into a loose wheel")
+	_check(b.air and b.launches == before + 1, "a wheel at 250 km/h throws the car")
 	var height := 0.0
-	var tumble := 0.0
 	for i in 60 * 8:
 		b.step(DT)
 		height = maxf(height, b.position.y - t.surface_height(b.position, b.idx))
-		tumble = maxf(tumble, maxf(absf(b.air_roll), maxf(absf(b.air_pitch), absf(b.yaw_rate))))
 		if not b.air:
 			break
-	_check(height > 0.3 and tumble > 0.3, "it leaves the ground (%.1f m) and pitches, rolls or spins (%.1f)" % [height, tumble])
+	_check(height > 0.3 and height < 2.0 and not b.overturned(), "up %.1f m and down on its wheels" % height)
 	_check(absf(b.lateral) < maxf(t.wall_left[b.idx], t.wall_right[b.idx]) + 0.5, "barriers still hold it")
 
 	# The computer steers round what it sees.
