@@ -6,7 +6,17 @@ A parody Formula racing game built with **Godot 4.3** (Forward+ / Vulkan). 12 te
 All teams, drivers, sponsors and tracks are parodies or inventions. This project is not affiliated with,
 endorsed by or connected to Formula 1, the FIA, any real team, driver or sponsor.
 
-## Run
+## İndir ve oyna / Download
+
+**[Son sürümü indir / Get the latest release](https://github.com/inankaratas35/APEX-24/releases/latest)**
+(Godot gerekmez / no Godot needed.)
+
+- **Windows:** `APEX24-Windows.zip` indir, klasöre çıkart, `APEX24.exe` çalıştır. "Windows kişisel bilgisayarınızı
+  korudu" uyarısı çıkarsa **Ek bilgi > Yine de çalıştır** (oyun imzasız).
+- **Linux:** `APEX24-Linux.zip` indir, çıkart, `./APEX24.x86_64` çalıştır.
+- **Birlikte oynamak:** herkes aynı sürümü kullanmalı; bağlantı için [Multiplayer](#multiplayer).
+
+## Run from source
 
 1. Install [Godot 4.3+](https://godotengine.org/download) (standard build, not .NET).
 2. Import `project.godot` and press **F5**.

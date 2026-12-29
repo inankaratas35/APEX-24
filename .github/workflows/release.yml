@@ -58,6 +58,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: APEX 24 ${{ github.ref_name }}
+          body: |
+            ## İndir ve oyna
+            - **Windows:** aşağıdan `APEX24-Windows.zip` indir, bir klasöre çıkart, `APEX24.exe` çalıştır.
+              "Windows kişisel bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi > Yine de çalıştır** (oyun imzasız).
+            - **Linux:** `APEX24-Linux.zip` indir, çıkart, `./APEX24.x86_64` çalıştır.
+            - **Birlikte oynamak:** herkes aynı sürümü kullanmalı. Aynı ağda lobideki adresi paylaşın; internetten
+              [playit.gg](https://playit.gg) tüneli (UDP 24240) ya da Radmin VPN kullanın.
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
