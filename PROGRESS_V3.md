@@ -6,7 +6,7 @@ Pit crew stays the project's own pair (Şef Düdük + Cıvata, scripts/race/pit_
 
 - [x] 1. Smart anti-troll ghost mode (SmartGhostDirector), 3-way selector
 - [x] 2. Smaller pit signage, BOX BOX button + radio, pit route arrows
-- [ ] 3. Audio rework (48 kHz, 7 bands, buses, verify_audio.py)
+- [x] 3. Audio rework (48 kHz, 7 bands, buses, verify_audio.py)
 - [ ] 4. Gamepad bindings, menu focus, controller settings, haptics
 - [ ] 5. Zone-based destructible car (detachable parts)
 - [ ] 6. TrackDebrisManager (RigidBody3D hazards, MP sync)

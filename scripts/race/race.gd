@@ -663,4 +663,4 @@ func _update_audio(me: FormulaCarController, delta: float, sheltered: bool) -> v
 	audio.scrape = _scrape if moving else 0.0
 	AudioBank.set_cockpit(rig.mode == 2)
 	audio.update(delta)
-	audio.update_rivals(cars, me)
+	audio.update_rivals(cars, me, delta)

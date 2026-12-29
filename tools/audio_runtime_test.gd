@@ -1,7 +1,9 @@
 extends Node
 ## Plays the race mix through a rev sweep with every effect active and inspects what comes
 ## out of the master bus.
-##   godot --headless --path . res://tools/audio_runtime_test.tscn
+##   godot --headless --path . res://tools/audio_runtime_test.tscn [-- mix.f32]
+## With a path argument the captured master output is saved as raw 32-bit floats, for
+##   python tools/verify_audio.py --mix mix.f32
 
 var failures := 0
 
@@ -30,7 +32,7 @@ func _run() -> void:
 	var time := 0.0
 	var events := {1.0: "up", 2.0: "crash", 2.6: "down", 3.2: "lift"}
 	var fired := {}
-	while time < 5.0:
+	while time < 8.0:
 		await get_tree().process_frame
 		var dt := get_process_delta_time()
 		time += dt
@@ -47,6 +49,17 @@ func _run() -> void:
 					"up": audio.shift(true)
 					"down": audio.shift(false)
 					"crash": audio.impact(14.0)
+		# From 5 s on everything is loud at once: the worst case for the limiter.
+		if time > 5.0:
+			audio.kerb = 1.0
+			audio.squeal = 1.0
+			audio.scrub = 1.0
+			audio.scrape = 1.0
+			audio.rain = 1.0
+			audio.speed = 95.0
+			if Engine.get_process_frames() % 12 == 0:
+				audio.play("crash_heavy")
+				audio.shift(true)
 		audio.update(dt)
 		var got := capture.get_buffer(capture.get_frames_available())
 		frames.append_array(got)
@@ -66,12 +79,19 @@ func _run() -> void:
 		if sqrt(energy / window) < 0.01:
 			gaps += 1
 	var rms := sqrt(total / maxi(frames.size(), 1))
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		var file := FileAccess.open(args[0], FileAccess.WRITE)
+		for frame in frames:
+			file.store_float(frame.x)
+		file.close()
 	_check(frames.size() > 40000, "captured %d frames" % frames.size())
 	_check(not bad, "no NaN samples")
 	_check(rms > 0.05 and rms < 0.5, "mix RMS %.3f" % rms)
-	_check(peak <= 0.999, "mix peak %.3f (limiter holds)" % peak)
+	_check(peak <= db_to_linear(AudioBank.CEILING_DB) + 0.002, "mix peak %.2f dBFS (limiter holds -1.5)" % linear_to_db(peak))
+	_check(AudioServer.get_mix_rate() == 48000.0, "mix rate %d Hz" % int(AudioServer.get_mix_rate()))
 	_check(gaps == 0, "no silent gaps while driving (%d)" % gaps)
-	_check(RaceAudio.band_blend(9750.0, AudioBank.BANDS) == Vector2(2, 0.5), "RPM crossfade picks neighbouring bands")
+	_check(RaceAudio.band_blend(9750.0, AudioBank.BANDS) == Vector2(3, 0.5), "RPM crossfade picks neighbouring bands")
 	audio.free()
 	await get_tree().create_timer(0.3).timeout
 	print("AUDIO RUNTIME TEST: %d failure(s)" % failures)

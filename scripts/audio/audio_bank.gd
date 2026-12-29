@@ -1,12 +1,19 @@
 class_name AudioBank
 extends RefCounted
 ## Loads the generated sounds and owns the mixer buses (Master, Engine, Effects, Weather).
+## Master: gentle compressor, then a hard limiter, so nothing can ever clip.  Engine and
+## Effects: a low-pass that rolls the top off, and closes further inside the helmet.
 
 const DIR := "res://assets/audio/"
-const BANDS := [3500, 6000, 8500, 11000, 13500, 15500]
+const BANDS := [3000, 4500, 6500, 8500, 11000, 13500, 15500]
+const GUARD := 4                     # copies of the loop's first samples at the end of the file
+const OPEN_CUTOFF := 11000.0
+const COCKPIT_CUTOFF := 2600.0
+const CEILING_DB := -1.5
 const BUSES := ["Engine", "Effects", "Weather"]
 const LOOPS := ["gear_whine", "turbo_whistle", "tyre_squeal", "tyre_scrub", "kerb", "wind", "rain", "scrape"]
 
+static var cutoff_target := OPEN_CUTOFF
 static var _cache: Dictionary = {}
 
 static func stream(name: String) -> AudioStreamWAV:
@@ -15,7 +22,7 @@ static func stream(name: String) -> AudioStreamWAV:
 		if LOOPS.has(name) or name.begins_with("engine_"):
 			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			wav.loop_begin = 0
-			wav.loop_end = int(round(wav.get_length() * wav.mix_rate))
+			wav.loop_end = int(round(wav.get_length() * wav.mix_rate)) - GUARD
 		_cache[name] = wav
 	return _cache[name]
 
@@ -33,13 +40,18 @@ static func ensure_buses() -> void:
 		AudioServer.set_bus_send(index, "Master")
 		if bus_name != "Weather":
 			var filter := AudioEffectLowPassFilter.new()
-			filter.cutoff_hz = 2600.0
+			filter.cutoff_hz = OPEN_CUTOFF
+			filter.db = AudioEffectFilter.FILTER_12DB
 			AudioServer.add_bus_effect(index, filter)
-			AudioServer.set_bus_effect_enabled(index, 0, false)
 	if AudioServer.get_bus_effect_count(0) == 0:
-		# A limiter on the master keeps crashes on top of a full-throttle engine clean.
-		var limiter := AudioEffectLimiter.new()
-		limiter.ceiling_db = -0.6
+		var compressor := AudioEffectCompressor.new()
+		compressor.threshold = -12.0
+		compressor.ratio = 2.5
+		compressor.attack_us = 20000.0
+		compressor.release_ms = 250.0
+		AudioServer.add_bus_effect(0, compressor)
+		var limiter := AudioEffectHardLimiter.new()
+		limiter.ceiling_db = CEILING_DB
 		AudioServer.add_bus_effect(0, limiter)
 
 static func apply_mix(master: float, engine: float, effects: float, weather: float) -> void:
@@ -52,7 +64,12 @@ static func apply_mix(master: float, engine: float, effects: float, weather: flo
 
 ## Muffles engine and effects as heard from inside the helmet.
 static func set_cockpit(inside: bool) -> void:
+	cutoff_target = COCKPIT_CUTOFF if inside else OPEN_CUTOFF
+
+## Glides the bus filters towards the camera's setting; a jump would click.
+static func glide_filters(dt: float) -> void:
 	for bus_name in ["Engine", "Effects"]:
 		var index := AudioServer.get_bus_index(bus_name)
 		if index >= 0 and AudioServer.get_bus_effect_count(index) > 0:
-			AudioServer.set_bus_effect_enabled(index, 0, inside)
+			var filter := AudioServer.get_bus_effect(index, 0) as AudioEffectLowPassFilter
+			filter.cutoff_hz = lerpf(filter.cutoff_hz, cutoff_target, 1.0 - exp(-dt * 10.0))
