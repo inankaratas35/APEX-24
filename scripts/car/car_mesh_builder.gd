@@ -144,7 +144,11 @@ static func _build() -> void:
 	for side in [-1.0, 1.0]:
 		MeshUtil.tube(suit, [Vector3(side * 0.20, 0.55, 0.30), Vector3(side * 0.22, 0.58, -0.02), Vector3(side * 0.10, 0.66, -0.26)], 0.048)
 	MeshUtil.loft(suit, [[0.12, 0, 0.20, 0.30, 0.66, 2.5], [0.40, 0, 0.22, 0.30, 0.70, 2.5]], 14)
-	MeshUtil.box(carbon, Vector3(0, 0.66, -0.29), Vector3(0.26, 0.13, 0.035), Basis(Vector3.RIGHT, -0.25))
+	# The wheel is its own mesh so it can turn in the driver's hands.
+	var helm := MeshUtil.begin()
+	MeshUtil.box(helm, Vector3.ZERO, Vector3(0.22, 0.11, 0.03))
+	for side in [-1.0, 1.0]:
+		MeshUtil.box(helm, Vector3(side * 0.13, -0.01, 0.0), Vector3(0.045, 0.14, 0.04))
 
 	var flap := MeshUtil.begin()
 	MeshUtil.box(flap, Vector3(0, 0.0, 0.095), Vector3(1.04, 0.028, 0.19))
@@ -173,6 +177,7 @@ static func _build() -> void:
 		"carbon": MeshUtil.commit(carbon),
 		"suit": MeshUtil.commit(suit),
 		"flap": MeshUtil.commit(flap),
+		"helm": MeshUtil.commit(helm),
 		"led": MeshUtil.commit(led),
 	}
 	_cache.merge(fronts)

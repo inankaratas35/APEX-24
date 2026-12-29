@@ -28,6 +28,13 @@ var _blob: MeshInstance3D
 var _led_material: ShaderMaterial
 var _flap_angle := 0.0
 var _spin := 0.0
+var _helm: Node3D
+var _leds: Array[MeshInstance3D] = []
+var _disc_material: StandardMaterial3D
+var brake_heat := 0.0            # 0 .. 1, drives the glow of the discs
+var _flames: Array[MeshInstance3D] = []
+var _flame_time := 0.0
+var _last_gear := 1
 
 static func _materials() -> Dictionary:
 	if _shared.is_empty():
@@ -57,7 +64,24 @@ static func _materials() -> Dictionary:
 		var dark := StandardMaterial3D.new()
 		dark.albedo_color = Color(0.025, 0.026, 0.03)
 		dark.roughness = 0.55
-		_shared = {"carbon": carbon, "tyre": tyre, "rim": rim, "suit": suit, "visor": visor, "blob": blob, "dark": dark}
+		var led_off := StandardMaterial3D.new()
+		led_off.albedo_color = Color(0.05, 0.05, 0.06)
+		var lit: Array = []
+		for color in [Color(0.1, 1.0, 0.3), Color(1.0, 0.1, 0.1), Color(0.3, 0.4, 1.0)]:
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = color
+			lit.append(m)
+		var flame := StandardMaterial3D.new()
+		flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		flame.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		flame.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		flame.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		flame.billboard_keep_scale = true
+		flame.albedo_texture = TextureFactory.soft_dot()
+		flame.albedo_color = Color(1.0, 0.55, 0.12, 0.95)
+		_shared = {"carbon": carbon, "tyre": tyre, "rim": rim, "suit": suit, "visor": visor, "blob": blob, "dark": dark,
+			"led_off": led_off, "led_lit": lit, "flame": flame}
 	return _shared
 
 func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstance3D:
@@ -150,6 +174,7 @@ func setup(index: int) -> void:
 			_steer_pivots.append(pivot)
 
 	set_compound(TireSet.Compound.MEDIUM)
+	_build_wheel_details(shared, meshes)
 	_build_helmet(data, shared)
 	_build_decals(data, team)
 
@@ -179,6 +204,64 @@ func apply_lod() -> void:
 		elif part != _blob:
 			part.visibility_range_end = minf(distance, 70.0) if part is Label3D else distance
 	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if int(Settings.gfx["shadows"]) >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Glowing brake discs, the steering wheel with its rev lights and the exhaust flame.
+func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
+	_disc_material = StandardMaterial3D.new()
+	_disc_material.albedo_color = Color(0.07, 0.07, 0.08)
+	_disc_material.roughness = 0.6
+	_disc_material.emission_enabled = true
+	_disc_material.emission = Color(1.0, 0.32, 0.04)
+	_disc_material.emission_energy_multiplier = 0.0
+	var disc := TorusMesh.new()
+	disc.inner_radius = 0.09
+	disc.outer_radius = 0.16
+	disc.rings = 24
+	disc.ring_segments = 6
+	for i in 4:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var width := 0.34 if i < 2 else 0.44
+		# Just inside the rim's lip, seen between the spokes.
+		var ring := _part(disc, _disc_material, _wheels[i].get_parent().get_parent())
+		ring.position = Vector3(side * (width * 0.5 - 0.045), 0, 0)
+		ring.rotation.z = PI * 0.5
+		ring.scale = Vector3(1.0, 0.25, 1.0)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	_helm = Node3D.new()
+	_helm.position = Vector3(0, 0.66, -0.29)
+	_helm.rotation.x = -0.25
+	add_child(_helm)
+	_part(meshes["helm"], shared["carbon"], _helm)
+	_leds.clear()
+	var lamp := BoxMesh.new()
+	lamp.size = Vector3(0.014, 0.012, 0.008)
+	for i in 12:
+		var led := _part(lamp, shared["led_off"], _helm)
+		led.position = Vector3(-0.099 + i * 0.018, 0.045, 0.02)
+		led.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_leds.append(led)
+
+	_flames.clear()
+	var glow := QuadMesh.new()
+	glow.size = Vector2(0.34, 0.34)
+	for offset in [Vector3(0, 0.34, 2.46), Vector3(0, 0.34, 2.62)]:
+		var flame := _part(glow, shared["flame"])
+		flame.position = offset
+		flame.visible = false
+		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_flames.append(flame)
+
+## Unburnt fuel lighting in the exhaust on a downshift.
+func backfire() -> void:
+	_flame_time = 0.11
+
+func flaming() -> bool:
+	return _flame_time > 0.0
+
+## Rev lights: how many of the twelve are lit at `rpm`.
+static func lit_leds(rpm: float) -> int:
+	return int(clampf((rpm - 9500.0) / 5300.0, 0.0, 1.0) * 12.0)
 
 func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	_helmet = Node3D.new()
@@ -307,12 +390,14 @@ func parts_visible() -> Array:
 func set_helmet_visible(value: bool) -> void:
 	_helmet.visible = value
 
-func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led_on: bool) -> void:
+func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led_on: bool, car: FormulaCarController = null) -> void:
 	_spin = fmod(_spin - speed / CarMeshBuilder.WHEEL_R * delta, TAU)
 	for i in _wheels.size():
 		# Mirrored wheels spin the other way in their local frame.
 		_wheels[i].rotation.x = _spin if i % 2 == 1 else -_spin
 	parts.animate(delta, speed)
+	if car != null:
+		_animate_details(delta, car, steer)
 	for p in _steer_pivots:
 		# Drawn a little larger than the physics angle, which is a few degrees at speed.
 		p.rotation.y = -clampf(steer * 1.5, -0.5, 0.5)
@@ -322,3 +407,26 @@ func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led
 	if _led_material != null:
 		_led_material.set_shader_parameter("blink", 1.0 if led_on else 0.0)
 		_led_material.set_shader_parameter("brightness", 4.0 if led_on else 0.8)
+
+func _animate_details(delta: float, car: FormulaCarController, steer: float) -> void:
+	# Discs soak up heat under braking and give it back to the air.
+	var heating := car.brake * clampf(car.speed() / 60.0, 0.0, 1.4) * 1.8
+	brake_heat = clampf(brake_heat + delta * (heating - brake_heat * (0.35 + car.speed() / 200.0)), 0.0, 1.0)
+	_disc_material.emission_energy_multiplier = brake_heat * brake_heat * 2.6
+	# Each wheel follows the road while the body rides on its springs.
+	for i in _wheels.size():
+		var pivot := _wheels[i].get_parent().get_parent() as Node3D
+		var zone := DamageModel.Zone.WHEEL_FL + i
+		pivot.position.y = CarMeshBuilder.WHEEL_R + float(car.wheel_travel[i]) + parts.drop(zone)
+	_helm.rotation.z = -clampf(steer * 5.0, -1.9, 1.9)
+	var lit := lit_leds(car.rpm)
+	var shared := _materials()
+	for i in _leds.size():
+		_leds[i].material_override = shared["led_lit"][i / 4] if i < lit else shared["led_off"]
+	if car.gear < _last_gear and car.speed() > 20.0:
+		backfire()
+	_last_gear = car.gear
+	_flame_time = maxf(_flame_time - delta, 0.0)
+	for i in _flames.size():
+		_flames[i].visible = _flame_time > 0.0 and (i == 0 or fmod(_flame_time, 0.05) > 0.02)
+		_flames[i].scale = Vector3.ONE * (0.6 + 6.0 * _flame_time)

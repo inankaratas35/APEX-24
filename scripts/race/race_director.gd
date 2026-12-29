@@ -6,6 +6,7 @@ signal lights_changed(count: int)
 signal race_started
 signal lap_completed(car_index: int, lap_time: float)
 signal car_finished(car_index: int)
+signal car_retired(car_index: int)
 
 const CP := TrackGenerator.CHECKPOINTS
 const FINISH_GRACE := 45.0
@@ -33,7 +34,7 @@ func setup(generator: TrackGenerator, car_list: Array, laps: int, rng_seed: int)
 	info.clear()
 	for car in cars:
 		info.append({"completed": -1, "next_cp": 0, "prev_s": car.s, "lap_start": 0.0, "best": INF, "last": 0.0,
-			"sector": 0, "sector_start": 0.0, "sectors": [0.0, 0.0, 0.0], "finished": false, "time": 0.0, "order": 999})
+			"sector": 0, "sector_start": 0.0, "sectors": [0.0, 0.0, 0.0], "finished": false, "time": 0.0, "order": 999, "dnf": false})
 
 func start_lights() -> void:
 	state = "lights"
@@ -69,7 +70,7 @@ func _track_car(i: int, authority: bool) -> void:
 	var delta := fposmod(s - float(d["prev_s"]) + length * 0.5, length) - length * 0.5
 	var prev: float = d["prev_s"]
 	d["prev_s"] = s
-	if delta <= 0.0 or delta > 60.0 or d["finished"]:
+	if delta <= 0.0 or delta > 60.0 or d["finished"] or d["dnf"]:
 		return
 	var cp_s: float = length * int(d["next_cp"]) / CP
 	var ahead := fposmod(cp_s - prev, length)
@@ -114,6 +115,17 @@ func _finish(i: int) -> void:
 		state = "finished"
 	car_finished.emit(i)
 
+## Out of the race for good.
+func retire(i: int) -> void:
+	if info[i]["dnf"] or info[i]["finished"]:
+		return
+	info[i]["dnf"] = true
+	car_retired.emit(i)
+
+## True once every car has either finished or retired.
+func all_done() -> bool:
+	return info.all(func(d: Dictionary) -> bool: return d["finished"] or d["dnf"])
+
 func progress(i: int) -> float:
 	var d: Dictionary = info[i]
 	var s: float = cars[i].s
@@ -132,6 +144,8 @@ func order() -> Array:
 		var score: float
 		if d["finished"]:
 			score = 1.0e9 + int(d["completed"]) * 1.0e6 - float(d["time"])
+		elif d["dnf"]:
+			score = -1.0e9 + progress(i)
 		else:
 			score = progress(i)
 		keys.append([score, i])
@@ -142,21 +156,20 @@ func current_lap(i: int) -> int:
 	return clampi(int(info[i]["completed"]) + 1, 1, total_laps)
 
 func should_close() -> bool:
+	if all_done():
+		return true
 	if winner_time < 0.0:
 		return false
 	if race_time - winner_time > FINISH_GRACE:
 		return true
-	for d in info:
-		if not d["finished"]:
-			return false
-	return true
+	return false
 
 func results() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for i in order():
 		var d: Dictionary = info[i]
 		out.append({"driver": cars[i].driver_index, "finished": d["finished"], "time": d["time"],
-			"best": d["best"] if d["best"] < INF else 0.0, "laps": maxi(int(d["completed"]), 0)})
+			"best": d["best"] if d["best"] < INF else 0.0, "laps": maxi(int(d["completed"]), 0), "dnf": d["dnf"]})
 	return out
 
 static func format_time(t: float) -> String:

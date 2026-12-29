@@ -34,6 +34,8 @@ func sample(time: float) -> Dictionary:
 			var out := b.duplicate()
 			out["pos"] = (a["pos"] as Vector3).lerp(b["pos"], k)
 			out["yaw"] = lerp_angle(a["yaw"], b["yaw"], k)
+			for key in ["roll", "pitch"]:
+				out[key] = lerp_angle(a[key], b[key], k)
 			for key in ["vx", "vy", "yaw_rate", "steer"]:
 				out[key] = lerpf(a[key], b[key], k)
 			return out
@@ -48,7 +50,7 @@ static func write_car(buffer: StreamPeerBuffer, car: FormulaCarController, compl
 	buffer.put_float(car.vy)
 	buffer.put_16(int(clampf(car.yaw_rate, -30.0, 30.0) * 1000.0))
 	buffer.put_16(int(car.steer * 10000.0))
-	var flags := (1 if car.drs_open else 0) | (2 if car.brake > 0.2 else 0) | (4 if car.lockup else 0) | (8 if finished else 0) | (16 if car.ers_active else 0)
+	var flags := (1 if car.drs_open else 0) | (2 if car.brake > 0.2 else 0) | (4 if car.lockup else 0) | (8 if finished else 0) | (16 if car.ers_active else 0) | (32 if car.air else 0) | (64 if car.wrecked else 0) | (128 if car.roof_scrape else 0)
 	buffer.put_u8(flags)
 	buffer.put_8(clampi(completed, -1, 120))
 	buffer.put_data(car.damage.to_bytes())
@@ -56,6 +58,8 @@ static func write_car(buffer: StreamPeerBuffer, car: FormulaCarController, compl
 	buffer.put_u8(int(clampf(car.tyres.wear, 0.0, 1.0) * 255.0))
 	buffer.put_u8(car.pit_state | (4 if car.troll_timer > 0.0 else 0) | (16 if car.ghost else 0) | (car.next_compound << 5))
 	buffer.put_u8(int(clampf(car.pit_timer, 0.0, 25.0) * 10.0))
+	for angle in [car.air_roll, car.air_pitch]:
+		buffer.put_8(int(clampf(wrapf(angle, -PI, PI) / PI, -1.0, 1.0) * 127.0))
 
 static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	var x := buffer.get_float()
@@ -75,4 +79,6 @@ static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	state["ghost"] = pit_byte & 16 != 0
 	state["next_compound"] = pit_byte >> 5
 	state["pit_timer"] = buffer.get_u8() / 10.0
+	state["roll"] = buffer.get_8() / 127.0 * PI
+	state["pitch"] = buffer.get_8() / 127.0 * PI
 	return state

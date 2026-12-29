@@ -83,7 +83,9 @@ func update(cars: Array, dt: float, racing: bool, race_time: float) -> void:
 	for i in cars.size():
 		var car: FormulaCarController = cars[i]
 		car.troll_timer = maxf(car.troll_timer - dt, 0.0)
-		if rule != Rule.OFF and (car.troll_timer > 0.0 or _in_zone(car)):
+		car.recover_timer = maxf(car.recover_timer - dt, 0.0)
+		# A car just put back on its wheels is a ghost under every rule.
+		if car.recover_timer > 0.0 or (rule != Rule.OFF and (car.troll_timer > 0.0 or _in_zone(car))):
 			_linger[i] = LINGER
 			car.ghost = true
 		elif car.ghost:

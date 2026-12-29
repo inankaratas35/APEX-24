@@ -41,6 +41,8 @@ func _ready() -> void:
 		var mine: bool = int(r["driver"]) == GameState.local_driver
 		var color := Color(1.0, 0.85, 0.2) if mine else Color.WHITE
 		var total := "--"
+		if r.get("dnf", false):
+			total = Loc.t("dnf")
 		if r["finished"]:
 			total = RaceDirector.format_time(r["time"]) if i == 0 else "+%.3f" % (float(r["time"]) - winner_time)
 		for text in [str(i + 1), RosterData.driver(r["driver"])["name"], total, RaceDirector.format_time(r["best"])]:

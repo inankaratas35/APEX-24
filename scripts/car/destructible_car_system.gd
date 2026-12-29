@@ -110,6 +110,11 @@ func _leak(zone: int, on: bool) -> void:
 	_car.add_child(puff)
 	_vapour[zone] = puff
 
+## How far a bent zone has sagged.
+func drop(zone: int) -> float:
+	var bend := clampf((SCUFFED - _health[zone]) / (SCUFFED - DamageModel.DETACH_BELOW), 0.0, 1.0)
+	return (BEND[zone][1] as Vector3).y * bend
+
 ## Nodes of a zone, for building the piece of debris it becomes.
 func nodes(zone: int) -> Array:
 	return _nodes[zone].map(func(part: Dictionary) -> Node3D: return part["node"])

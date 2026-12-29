@@ -2,7 +2,7 @@ extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
-##       corner | pitentry | crew
+##       corner | pitentry | crew | debris
 
 var out_dir := "user://"
 var shot := "race"
@@ -48,7 +48,7 @@ func _run(track: int, weather: String) -> void:
 		return
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew"]
+	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -214,6 +214,65 @@ func _staged(race: Node, tag: String) -> void:
 		race.rig.camera.look_at(crew.helper.global_position + Vector3.UP * 0.6)
 		await _frames(3)
 		await _capture(tag + "_helper")
+	elif shot == "debris":
+		_clear_road(race)
+		var s := 120.0
+		var other: FormulaCarController = race.cars[(race.local_index + 1) % race.cars.size()]
+		var lane := t.line[t.index_at(s)]
+		other.idx = t.index_at(s)
+		other.place(t.point_at(s, lane), t.yaw_at(s))
+		other.vx = 20.0
+		race.track_debris.clear()
+		other.damage.repair()
+		other.damage.tick(1.0)
+		other.damage.impact(22.0, Vector2(-0.1, 1.0), DamageModel.Mode.STANDARD, false)
+		other.place(t.point_at(s + 60.0, 4.0), t.yaw_at(s))
+		await get_tree().create_timer(2.5).timeout
+		var piece := 0
+		for i in TrackDebrisManager.MAX:
+			var slot: Dictionary = race.track_debris.slots[i]
+			if slot["active"] and slot["zone"] == DamageModel.Zone.FRONT_WING_L:
+				piece = i
+		var wing: Vector3 = race.track_debris.position_of(piece)
+		var at := t.progress_of(wing, t.nearest_index(wing, -1))
+		_drive_to(race, fposmod(at - 9.0, t.length), 0.0)
+		car.brake = 1.0
+		car.vx = 75.0
+		await _frames(100)
+		# From just past the fallen part, looking back at the car bearing down on it.
+		race.set_process(false)
+		wing = race.track_debris.position_of(piece)
+		var ahead := car.forward()
+		race.rig.camera.global_position = wing + ahead * 4.0 + car.side() * 2.2 + Vector3.UP * 1.5
+		race.rig.camera.look_at(wing.lerp(car.position, 0.3) + Vector3.UP * 0.2)
+		race.rig.camera.fov = 55.0
+		await _frames(5)
+		await _capture(tag + "_wing")
+		race.set_process(true)
+		car.brake = 1.0
+		car.vx = 75.0
+		await _frames(30)
+		_look(race, car, Vector3(-2.6, 0.55, -2.9), 0.35)
+		race.rig.camera.fov = 40.0
+		await _frames(3)
+		await _capture(tag + "_brakes")
+		# Upside down on the halo.
+		car.vx = 0.0
+		car.launch(2.0, 0.0, 0.0, 0.0)
+		car.air_roll = PI * 0.93
+		for i in 30:
+			car.step(1.0 / 60.0)
+		_look(race, car, Vector3(-5.0, 1.8, -4.0), 0.4)
+		await _frames(5)
+		await _capture(tag + "_roll")
+		race.rig.mode = 2
+		car.reset_to_track()
+		car.rpm = 13500.0
+		race.rig.set_process(true)
+		race.set_process(true)
+		car.visual.update_visual(0.016, 20.0, 0.12, false, false, car)
+		await _frames(20)
+		await _capture(tag + "_cockpit")
 	elif shot == "ghost":
 		var s := car.s
 		for k in 4:

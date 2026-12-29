@@ -2,6 +2,8 @@ extends Node3D
 ## Race scene: builds the world, runs the simulation for solo, host and client roles.
 
 const HUD := preload("res://scripts/ui/hud.gd")
+const ROLLOVER_WAIT := 3.0
+const RECOVER_GHOST := 3.0
 const PAUSE := preload("res://scripts/ui/pause_menu.gd")
 
 var track: TrackGenerator
@@ -16,6 +18,8 @@ var audio: RaceAudio
 var track_debris: TrackDebrisManager
 var _debris_clock := 0.0
 var _debris_packets := 0
+var _air_time: Dictionary = {}      # car -> seconds since it left the ground
+var _scrape_clock := 0.0
 var driver_input: DriverInput
 var weather_fx: WeatherFx
 var debris: DebrisPool
@@ -112,6 +116,7 @@ func _ready() -> void:
 	director.lights_changed.connect(_on_lights)
 	director.race_started.connect(_on_go)
 	director.car_finished.connect(_on_car_finished)
+	director.car_retired.connect(_on_car_retired)
 
 	track_debris = TrackDebrisManager.new()
 	add_child(track_debris)
@@ -156,6 +161,9 @@ func _exit_tree() -> void:
 func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> void:
 	if hit > 5.0:
 		car.hit_timer = 1.5
+	if authority and hit > 20.0 and not car.air:
+		var towards := signf(local.x + 0.001)
+		car.launch(1.5 + (hit - 20.0) * 0.2, 0.3, towards * 1.4, towards * 0.8)
 	if car == local_car() and audio != null:
 		audio.impact(hit)
 	if debris != null:
@@ -348,10 +356,36 @@ func _step_authority(delta: float, racing: bool) -> void:
 		# Cars are held on the grid until the lights go out.
 		if racing and not pit.update(car, cars, delta, true):
 			car.step(delta)
+		_check_rollover(i, delta)
 	ghosts.update(cars, delta, racing, director.race_time)
 	if racing:
 		_collide(range(cars.size()), true)
 	_step_debris(delta)
+
+## A car left on its side or roof is put back after three seconds, or is out in Realistic.
+func _check_rollover(i: int, delta: float) -> void:
+	var car: FormulaCarController = cars[i]
+	if not car.air or car.wrecked:
+		_air_time.erase(car)
+		return
+	_air_time[car] = float(_air_time.get(car, 0.0)) + delta
+	if car.upside_time < ROLLOVER_WAIT and _air_time[car] < 12.0:
+		return
+	_air_time.erase(car)
+	if damage_mode == DamageModel.Mode.REALISTIC and car.overturned():
+		director.retire(i)
+	else:
+		car.reset_to_track()
+		car.recover_timer = RECOVER_GHOST
+		car.ghost = true
+
+func _on_car_retired(i: int) -> void:
+	var car: FormulaCarController = cars[i]
+	car.wrecked = true
+	car.recover_timer = 1.0e9      # nobody crashes into the wreck again
+	car.ghost = true
+	if i == local_index and hud != null:
+		hud.show_banner(Loc.t("dnf_banner"), 6.0)
 
 func _step_debris(delta: float) -> void:
 	track_debris.step(delta, cars)
@@ -410,12 +444,21 @@ func _apply_remote(car: FormulaCarController, state: Dictionary, delta: float) -
 	car.drs_open = flags & 1 != 0
 	car.brake = 1.0 if flags & 2 != 0 else 0.0
 	car.lockup = flags & 4 != 0
+	car.air = flags & 32 != 0
+	car.roof_scrape = flags & 128 != 0
+	car.air_roll = state["roll"]
+	car.air_pitch = state["pitch"]
 	car.idx = track.nearest_index(car.position, car.idx)
 	car.s = track.progress_of(car.position, car.idx)
 	car.lateral = track.lateral(car.position, car.idx)
 	car.gear = clampi(1 + int(absf(car.vx) / 13.0), 1, 8)
 	car.rpm = lerpf(car.rpm, 6000.0 + fposmod(absf(car.vx), 13.0) * 450.0, clampf(delta * 8.0, 0.0, 1.0))
-	car.rotation = Vector3(atan(track.tangent[car.idx].y) * signf(car.forward().dot(track.tangent[car.idx])), car.yaw, track.bank[car.idx])
+	if car.air:
+		car.pose()
+	else:
+		car.rotation = Vector3(atan(track.tangent[car.idx].y) * signf(car.forward().dot(track.tangent[car.idx])), car.yaw, track.bank[car.idx])
+		if car.visual != null:
+			car.visual.position = Vector3.ZERO
 
 func _update_draft() -> void:
 	for car in cars:
@@ -458,11 +501,44 @@ func _collide(active: Array, both: bool) -> void:
 					else:
 						a.position -= n * overlap
 					if closing > 1.5:
+						_contact_dynamics(a, b, n, closing, oa, ob, both)
 						_on_car_contact(a, b, n, closing)
 					if closing > 0.0:
 						a.set_velocity(a.velocity() - n * closing * 0.6)
 						if both:
 							b.set_velocity(b.velocity() + n * closing * 0.6)
+
+## What a blow does to balance: a knock at one end turns the car, wheel against wheel
+## can send it into the air.  A client only unsettles its own car.
+func _contact_dynamics(a: FormulaCarController, b: FormulaCarController, n: Vector3, closing: float, oa: float, ob: float, both: bool) -> void:
+	_knock(a, -n, oa, closing)
+	if not both:
+		return
+	_knock(b, n, ob, closing)
+	var along := (b.position - a.position).dot(a.forward())
+	var across := (b.position - a.position).dot(a.side())
+	var sideways := absf((a.velocity() - b.velocity()).dot(a.side()))
+	# Open wheels side by side and a wheelbase apart: the tyres lock into each other.
+	var interlock := absf(across) > 1.3 and absf(across) < 2.2 and absf(along) > 1.6 and absf(along) < 4.0
+	var rear := a if along > 0.0 else b
+	var front := b if along > 0.0 else a
+	if interlock and sideways > 4.0 and rear.speed() > 35.0:
+		var towards := signf((front.position - rear.position).dot(rear.side()))
+		rear.launch(2.0 + sideways * 0.25, 0.7, -towards * (1.0 + sideways * 0.22), -towards * 0.5)
+	elif closing > 16.0:
+		rear.launch(2.0 + (closing - 16.0) * 0.2, 0.9, randf_range(-1.0, 1.0), 0.0)
+		front.upset(randf_range(-1.2, 1.2), 0.0, 0.8)
+
+func _knock(car: FormulaCarController, push: Vector3, offset: float, closing: float) -> void:
+	if car.unsettled() > 0.2 or closing < 2.5:
+		return
+	var sideways := push.dot(car.side())
+	if absf(sideways) < 0.35:
+		return
+	# Computer drivers get a gentler version so a pack does not spin itself out.
+	var scale := 0.45 if car.pit_computer else 1.0
+	var yaw_kick := clampf(offset * sideways * closing * 0.13, -1.8, 1.8) * scale
+	car.upset(yaw_kick, -sideways * closing * 0.05 * scale, 0.3 + minf(closing * 0.03, 0.4))
 
 func _send_snapshots() -> void:
 	var body := StreamPeerBuffer.new()
@@ -502,6 +578,8 @@ func _on_snapshot(data: PackedByteArray) -> void:
 func _apply_condition_state(i: int, state: Dictionary) -> void:
 	var car: FormulaCarController = cars[i]
 	car.damage.from_bytes(state["damage"])
+	if int(state["flags"]) & 64 != 0 and not director.info[i]["dnf"]:
+		director.retire(i)
 	car.tyres.compound = state["compound"]
 	car.tyres.wear = state["wear"]
 	var before := car.pit_state
@@ -524,6 +602,19 @@ func _apply_condition_state(i: int, state: Dictionary) -> void:
 ## blend the difference in, shifting later predictions so it is not applied twice.
 func _reconcile(state: Dictionary, ack: int) -> void:
 	var me := local_car()
+	var flags: int = state["flags"]
+	# Tumbling is the host's alone: follow it exactly.
+	if flags & 32 != 0 or me.air:
+		me.position = state["pos"]
+		me.yaw = state["yaw"]
+		me.vx = state["vx"]
+		me.vy = state["vy"]
+		me.air = flags & 32 != 0
+		me.air_roll = state["roll"]
+		me.air_pitch = state["pitch"]
+		me.pose()
+		_history.clear()
+		return
 	if not _history.has(ack):
 		if me.position.distance_to(state["pos"]) > 12.0:
 			me.place(state["pos"], state["yaw"])
@@ -613,9 +704,11 @@ func _on_car_finished(i: int) -> void:
 		hud.show_banner(Loc.t("finished"), 6.0)
 
 func _check_end(delta: float) -> void:
-	if _closed or not end_enabled or director.winner_time < 0.0:
+	if _closed or not end_enabled:
 		return
-	var me_done: bool = director.info[local_index]["finished"]
+	var me_done: bool = director.info[local_index]["finished"] or director.info[local_index]["dnf"]
+	if director.winner_time < 0.0 and not director.all_done() and not (not Net.is_active() and director.info[local_index]["dnf"]):
+		return
 	# Solo players do not wait for the whole field.
 	if director.should_close() or (not Net.is_active() and me_done):
 		_end_delay += delta
@@ -637,6 +730,12 @@ func _process(delta: float) -> void:
 	rig.look_back = Input.is_action_pressed("look_back")
 	driver_input.feedback(me, delta)
 	var cam := rig.camera.global_position
+	_scrape_clock -= delta
+	if _scrape_clock <= 0.0 and debris != null:
+		_scrape_clock = 0.08
+		for car: FormulaCarController in cars:
+			if car.roof_scrape and car.position.distance_squared_to(cam) < 10000.0:
+				debris.spark(car.position + Vector3.UP * 0.12, car.yaw)
 	var raining := env.wetness > 0.2 or env.night > 0.5
 	# Spray and sparks are only simulated for cars the camera can see and that are close.
 	var view := -rig.camera.global_transform.basis.z
@@ -748,7 +847,7 @@ func _update_audio(me: FormulaCarController, delta: float, sheltered: bool) -> v
 	var dry := 1.0 - me.wetness * 0.75
 	audio.squeal = sliding * dry if me.speed() > 4.0 else 0.0
 	audio.scrub = clampf((absf(me.lat_accel) - 14.0) / 30.0, 0.0, 1.0) * dry
-	_scrape = 1.0 if me.wall_hit > 0.0 else maxf(_scrape - delta * 3.0, 0.0)
+	_scrape = 1.0 if me.wall_hit > 0.0 or me.roof_scrape else maxf(_scrape - delta * 3.0, 0.0)
 	audio.scrape = _scrape if moving else 0.0
 	AudioBank.set_cockpit(rig.mode == 2)
 	audio.update(delta)

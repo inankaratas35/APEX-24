@@ -131,6 +131,9 @@ var air_roll := 0.0
 var upside_time := 0.0          # seconds lying on its side or roof, at rest
 var roof_scrape := false        # sliding on the halo: sparks
 var launches := 0               # for tests and statistics
+var wrecked := false            # out of the race after a rollover (Realistic)
+var recover_timer := 0.0        # ghosted just after being put back on its wheels
+var wheel_travel := [0.0, 0.0, 0.0, 0.0]
 var _air_vy := 0.0
 var _pitch_rate := 0.0
 var _roll_rate := 0.0
@@ -230,7 +233,7 @@ func upset(yaw: float, roll: float, seconds: float) -> void:
 	yaw_rate = clampf(yaw_rate + yaw, -4.0, 4.0)
 	_roll_v += roll
 	_upset = maxf(_upset, seconds)
-	_kick_steer = clampf(_kick_steer + yaw * 0.07, -0.12, 0.12)
+	_kick_steer = clampf(_kick_steer + yaw * 0.08, -0.14, 0.14)
 
 func unsettled() -> float:
 	return _upset
@@ -335,6 +338,9 @@ static func driver_angle(input: float, v: float, wet: float = 0.0) -> float:
 func step(dt: float) -> void:
 	wall_hit = 0.0
 	damage.tick(dt)
+	if wrecked:
+		throttle = 0.0
+		brake = 1.0
 	_upset = maxf(_upset - dt, 0.0)
 	_kick_steer = move_toward(_kick_steer, 0.0, dt * 0.25)
 	if air:
@@ -363,6 +369,9 @@ func step(dt: float) -> void:
 		_substep(dt / substeps)
 	_shift_cut = maxf(_shift_cut - dt, 0.0)
 	_body_motion(dt)
+	for i in 4:
+		var w: Vector2 = WHEELS[i]
+		wheel_travel[i] = clampf(_ground[i] - (_heave - _pitch * w.y + _roll * w.x), -0.07, 0.07)
 	_handle_walls()
 	var abuse := clampf((absf(slip_angle_rear) - 0.07) * 7.0 + maxf(absf(slip_ratio_rear) - 0.06, 0.0) * 3.0 + (0.5 if lockup else 0.0), 0.0, 1.0)
 	tyres.update(dt, speed(), wetness, abuse)
@@ -500,7 +509,7 @@ func _substep(dt: float) -> void:
 		# A person's sharper steering needs firmer catching once the nose overshoots.
 		var catch := 19000.0 if direct_steer else 42000.0
 		# Just after a knock the assist is slow to react: the driver has to catch it.
-		moment += clampf((target - yaw_rate) * (catch if over else gain), -18000.0, 18000.0) * (0.3 if _upset > 0.0 else 1.0)
+		moment += clampf((target - yaw_rate) * (catch if over else gain), -18000.0, 18000.0) * (0.12 if _upset > 0.0 else 1.0)
 
 	var was_forward := vx > 0.0
 	vx += (ax + vy * yaw_rate) * dt
@@ -623,7 +632,17 @@ func _update_gearbox(dt: float) -> void:
 		shifted.emit(gear > old)
 
 ## Pitch and roll come from the suspension, so slope and banking are already included.
+## Sets the node's attitude; also used for cars driven from the network.
+func pose() -> void:
+	_apply_transform()
+
+## True when lying on its side or roof.
+func overturned() -> bool:
+	return air and cos(air_roll) * cos(air_pitch) < 0.5
+
 func _apply_transform() -> void:
+	if visual != null and not air:
+		visual.position = Vector3.ZERO
 	if air:
 		rotation = Vector3(air_pitch, yaw, air_roll)
 		if visual != null:
@@ -638,6 +657,6 @@ func update_visuals(delta: float, led_on: bool, near: bool) -> void:
 		return
 	visual.set_compound(tyres.compound)
 	visual.set_ghost(ghost)
-	visual.update_visual(delta, vx + _u_rear * 0.5, steer, drs_open, led_on)
+	visual.update_visual(delta, vx + _u_rear * 0.5, steer, drs_open, led_on, self if near else null)
 	var smoking := near and damage_mode >= DamageModel.Mode.STANDARD and (damage.heat > 0.25 or damage.zones[DamageModel.Zone.ENGINE_COVER] < 0.3)
 	fx.update_fx(speed(), wetness, on_kerb, lockup or wheelspin, near, smoking)

@@ -104,6 +104,8 @@ const S := {
 		"LEFT STICK  Steer\nRT / LT  Throttle / Brake\nA  DRS · confirm in menus\nB  ERS · back in menus\nX  Camera (Chase / T-Cam / Cockpit)\nY or D-Pad →  BOX BOX\nLB  Look back\nRB  Pit strategy panel (tyre / repair)\nD-Pad ←  Tyre · D-Pad ↓  Repair\nD-Pad ↑  Reset car · SELECT  Timing tower\nSTART  Pause"],
 	"pad_bindings_face": ["SOL ÇUBUK  Direksiyon\nA / X  Gaz / Fren\nB  ERS · menüde geri\nY  DRS\nRB  Kamera\nD-Pad →  BOX BOX\nLB  Arkaya bak\nSELECT  Pit strateji paneli\nD-Pad ←  Lastik · D-Pad ↓  Onarım · D-Pad ↑  Piste dön\nSTART  Duraklat",
 		"LEFT STICK  Steer\nA / X  Throttle / Brake\nB  ERS · back in menus\nY  DRS\nRB  Camera\nD-Pad →  BOX BOX\nLB  Look back\nSELECT  Pit strategy panel\nD-Pad ←  Tyre · D-Pad ↓  Repair · D-Pad ↑  Reset car\nSTART  Pause"],
+	"dnf": ["Yarış Dışı", "DNF"],
+	"dnf_banner": ["YARIŞ DIŞI", "OUT OF THE RACE"],
 	"radio_engineer": ["YARIŞ MÜHENDİSİ", "RACE ENGINEER"],
 	"radio_box": ["BOX BOX — BU TUR PİTE GİR", "BOX BOX — PIT THIS LAP"],
 	"radio_stay_out": ["PİT İPTAL — STAY OUT", "PIT CANCELLED — STAY OUT"],
