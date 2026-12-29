@@ -6,7 +6,7 @@ ADIM 1 dışında sürüş fiziği ve çok oyunculu mantığı değişmez. Rapor
 Referans yalnızca hava (LibreCorsa T-cam): kod/model/doku/logo kopyalanmaz. Yeni program: yalnızca Blender.
 Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.exe).
 
-- [ ] 0. Blender kurulumu (resmi taşınabilir zip, SHA-256, proje dışı)
+- [x] 0. Blender 5.2.6 LTS: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe (SHA-256 doğrulandı, .glb Godot'ta açıldı)
 - [ ] 1. Gerçekçi kazalar
 - [ ] 2. Kamera (T-cam varsayılan)
 - [ ] 3. Araç modeli
