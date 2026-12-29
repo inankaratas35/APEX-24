@@ -20,6 +20,8 @@ func _ready() -> void:
 		# Preview a preset without touching the saved settings file.
 		Settings.preset = int(args[4])
 		Settings.gfx = Settings.PRESETS[Settings.preset].duplicate()
+		if OS.get_environment("SDFGI") != "":
+			Settings.gfx["sdfgi"] = OS.get_environment("SDFGI") == "1"
 	Settings.camera_mode = 1
 	GameState.local_driver = 0
 	GameState.grid = GameState.build_grid({1: 0}, true, 3)

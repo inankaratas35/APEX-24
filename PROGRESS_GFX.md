@@ -16,7 +16,7 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - [x] 7. Ağaçlar ve pist kenarı
 - [x] 8. Yağmur atmosferi, ıslak yol
 - [x] 9. Kırmızı arka ışık, bloom, sprey
-- [ ] 10. Performans, son kontrol, rapor
+- [x] 10. Performans, son kontrol, rapor
 
 ## Notlar
 
@@ -106,4 +106,13 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - Yağmur çizgileri hıza göre eğiliyor; mercek damlaları Ayarlar'dan kapatılabiliyor.
 - 24 araç, yağmur: Çok Düşük 229, Düşük 205, Orta 185, Yüksek 150, Ultra 129 FPS.
 - Yeni test: tools/spray_test. Yeni ekran görüntüsü kipi: `screenshot.tscn -- <klasör> follow`.
+
+### ADIM 10 notları
+- SDFGI Ultra'da açık/kapalı karşılaştırıldı: görünür kazanç yok, serin gölge tonu kayboluyor, %1 en düşük FPS
+  52 → 14, bellek +210 MB. Kapalı kaldı.
+- Araç altı temas gölgesi araç biçiminde: gövde, taban ve dört lastik (`TextureFactory.contact_shadow()`).
+- Kaporta: daha parlak vernik ve sıyırma açısında gökyüzü yansıması.
+- 24 araç, yoğun yağmur: 199 / 190 / 170 / 149 / 123 FPS; güneş: 182 / 165 / 145 / 124 / 109 (Çok Düşük → Ultra).
+- Önce/sonra görüntüleri `docs/gfx/` içinde (`docs/.gdignore` ile oyuna girmez).
+- 21 test 0 hata, `validate_project.py` 0 hata. Rapor: `MORNING_REPORT_GFX.md`.
 

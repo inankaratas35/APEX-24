@@ -44,6 +44,7 @@ var _intact := true                              # undamaged: the body is two me
 var _detailed := true
 var _disc_material: StandardMaterial3D
 var level := CarMeshBuilder.PLAYER      # which of the model's detail levels is worn
+const SHADOW_SIZE := Vector2(2.8, 6.4)  # metres covered by the contact shadow
 var rain_lights := false                # the endplate strips burn only in the rain
 var _strips: Array[MeshInstance3D] = []
 var _strip_material: ShaderMaterial
@@ -96,8 +97,8 @@ static func _materials() -> Dictionary:
 		var blob := StandardMaterial3D.new()
 		blob.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		blob.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		blob.albedo_texture = TextureFactory.soft_dot()
-		blob.albedo_color = Color(0, 0, 0, 0.75)
+		blob.albedo_texture = TextureFactory.contact_shadow()
+		blob.albedo_color = Color(0, 0, 0, 0.86)
 		blob.render_priority = -1
 		var dark := StandardMaterial3D.new()
 		dark.albedo_color = Color(0.025, 0.026, 0.03)
@@ -279,7 +280,7 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	_build_decals(data, team)
 
 	var shadow := PlaneMesh.new()
-	shadow.size = Vector2(2.7, 6.4)
+	shadow.size = SHADOW_SIZE
 	var blob := _part(shadow, shared["blob"])
 	blob.position.y = 0.025
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

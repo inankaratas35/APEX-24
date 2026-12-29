@@ -82,6 +82,34 @@ static func puff() -> ImageTexture:
 	_cache["puff"] = tex
 	return tex
 
+## The soft dark patch under a car: the floor's shade, darker still where each tyre meets the road.
+static func contact_shadow() -> ImageTexture:
+	if _cache.has("contact"):
+		return _cache["contact"]
+	var size := CarVisual.SHADOW_SIZE
+	var img := Image.create(96, 192, false, Image.FORMAT_RGBA8)
+	for y in 192:
+		for x in 96:
+			var at := Vector2((x / 95.0 - 0.5) * size.x, (y / 191.0 - 0.5) * size.y)
+			# How much light each part lets past: the whole outline, the floor, the four tyres.
+			var open := 1.0 - 0.45 * _soft_box(at, Vector2(0.72, 2.45), 0.45)
+			open *= 1.0 - 0.6 * _soft_box(at - Vector2(0.0, 0.15), Vector2(0.62, 1.55), 0.35)
+			for side: float in [-1.0, 1.0]:
+				for axle: float in [CarMeshBuilder.FRONT_Z, CarMeshBuilder.REAR_Z]:
+					open *= 1.0 - 0.92 * _soft_box(at - Vector2(side * CarMeshBuilder.TRACK_X, axle), Vector2(0.21, 0.36), 0.2)
+			img.set_pixel(x, y, Color(1, 1, 1, 1.0 - open))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cache["contact"] = tex
+	return tex
+
+## 1 inside a rounded box of half-size `half`, fading to 0 over `blur` metres around its edge.
+static func _soft_box(at: Vector2, half: Vector2, blur: float) -> float:
+	var round := minf(half.x, half.y) * 0.6
+	var q := at.abs() - half + Vector2(round, round)
+	var distance := Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - round
+	return 1.0 - smoothstep(-blur * 0.5, blur * 0.5, distance)
+
 static func soft_dot() -> ImageTexture:
 	if _cache.has("dot"):
 		return _cache["dot"]

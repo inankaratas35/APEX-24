@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_back;
 
 global uniform float apex_wetness;
+global uniform vec3 apex_sky;
 
 uniform vec3 primary : source_color = vec3(0.7, 0.05, 0.05);
 uniform vec3 secondary : source_color = vec3(1.0, 0.8, 0.0);
@@ -110,9 +111,9 @@ void fragment() {
 	flake = mix(flake, 0.5, clamp(fwidth(obj_pos.x + obj_pos.y + obj_pos.z) * 450.0, 0.0, 1.0));
 	ALBEDO = col * (0.97 + 0.06 * flake);
 	METALLIC = 0.45;
-	ROUGHNESS = mix(0.28, 0.12, apex_wetness);
+	ROUGHNESS = mix(0.25, 0.11, apex_wetness);
 	CLEARCOAT = 1.0;
-	CLEARCOAT_ROUGHNESS = mix(0.08, 0.02, apex_wetness);
+	CLEARCOAT_ROUGHNESS = mix(0.04, 0.02, apex_wetness);
 	if (finish == 1) {           // matte
 		ALBEDO = col;
 		METALLIC = 0.05;
@@ -145,6 +146,10 @@ void fragment() {
 	AO = mix(0.4, 1.0, maps.b);
 	AO_LIGHT_AFFECT = 0.3;
 	EMISSION = accent * glow * 1.6;
+	// Lacquer picks up the sky at a glancing angle, on whatever faces up towards it.
+	vec3 bounce = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+	float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+	EMISSION += apex_sky * fresnel * smoothstep(-0.02, 0.3, bounce.y) * CLEARCOAT * 0.2;
 	if (scratch > 0.01) {
 		// Long thin gouges down to the carbon, denser with damage.
 		float lane = floor(obj_pos.y * 70.0 + obj_pos.x * 23.0);

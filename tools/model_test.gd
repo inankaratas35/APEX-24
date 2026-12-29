@@ -67,5 +67,15 @@ func _run() -> void:
 	car.set_level(CarMeshBuilder.PLAYER)
 	_check(tyre.mesh == fine, "and comes back")
 
+	# The contact shadow is shaped like a car: darkest where the tyres touch, gone past them.
+	var shade := TextureFactory.contact_shadow().get_image()
+	var at := func(x: float, z: float) -> float:
+		var u := x / CarVisual.SHADOW_SIZE.x + 0.5
+		var v := z / CarVisual.SHADOW_SIZE.y + 0.5
+		return shade.get_pixel(int(u * (shade.get_width() - 1)), int(v * (shade.get_height() - 1))).a
+	_check(at.call(CarMeshBuilder.TRACK_X, CarMeshBuilder.FRONT_Z) > 0.85 and at.call(-CarMeshBuilder.TRACK_X, CarMeshBuilder.REAR_Z) > 0.85, "dark under the tyres")
+	_check(at.call(0.0, 0.3) > 0.55, "and under the floor")
+	_check(at.call(1.25, 0.0) < 0.2 and at.call(1.3, 3.1) < 0.05, "open beside the car and at the corners")
+
 	print("MODEL TEST: %d failure(s)" % _failures)
 	get_tree().quit(1 if _failures > 0 else 0)
