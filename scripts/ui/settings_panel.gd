@@ -184,6 +184,7 @@ func _general_tab(v: VBoxContainer) -> void:
 		Settings.hud_scale = sizes[i]
 		Settings.save_settings())))
 	_switch(v, "hud_shake", Settings.hud_shake, func(on: bool) -> void: Settings.hud_shake = on)
+	_switch(v, "lens_drops", Settings.lens_drops, func(on: bool) -> void: Settings.lens_drops = on)
 
 func _switch(v: VBoxContainer, key: String, value: bool, setter: Callable) -> void:
 	v.add_child(UiKit.row(Loc.t(key), UiKit.toggle(value, func(on: bool) -> void:

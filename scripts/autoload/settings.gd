@@ -41,6 +41,7 @@ var camera_mode := 1             # index into CameraRig.MODES, the player's last
 var hud_mode: int = Hud.SIMPLE
 var hud_scale := 1.0              # 0.8 .. 1.3
 var hud_shake := true             # the HUD jolts with a hard knock
+var lens_drops := true            # water drops on the lens in the rain
 var save_path := PATH            # tests point this somewhere harmless
 var custom_car: Dictionary = CarCustom.defaults()     # user://custom_car.cfg
 # Driving assists.
@@ -81,6 +82,7 @@ func use_default_assists() -> void:
 	hud_mode = Hud.SIMPLE
 	hud_scale = 1.0
 	hud_shake = true
+	lens_drops = true
 	custom_car = CarCustom.defaults()
 
 func apply_audio() -> void:
@@ -125,6 +127,7 @@ func load_settings() -> void:
 	hud_mode = clampi(int(c.get_value("hud", "mode", hud_mode)), 0, Hud.size() - 1)
 	hud_scale = clampf(float(c.get_value("hud", "scale", hud_scale)), 0.8, 1.3)
 	hud_shake = bool(c.get_value("hud", "shake", hud_shake))
+	lens_drops = bool(c.get_value("hud", "lens_drops", lens_drops))
 	var lang := String(c.get_value("game", "lang", "tr"))
 	(func() -> void:
 		Loc.set_language(lang)
@@ -162,6 +165,7 @@ func save_settings() -> void:
 	c.set_value("hud", "mode", hud_mode)
 	c.set_value("hud", "scale", hud_scale)
 	c.set_value("hud", "shake", hud_shake)
+	c.set_value("hud", "lens_drops", lens_drops)
 	c.save(save_path)
 
 func set_preset(index: int) -> void:

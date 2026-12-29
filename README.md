@@ -116,6 +116,7 @@ godot --headless --path . res://tools/input_test.tscn
 godot --headless --path . res://tools/ground_test.tscn            # tarmac rubber, textured verge, short grass, guide blocks
 godot --headless --path . res://tools/scenery_test.tscn           # woods, levels of detail, trackside, crowd
 godot --headless --path . res://tools/light_test.tscn             # clear-weather sun, shade, haze, roadside shadows
+godot --headless --path . res://tools/spray_test.tscn              # rain lamps, red glow, spray cloud, slanting rain, lens drops
 godot --headless --path . res://tools/hud_test.tscn               # what is on screen when, layout, one message at a time
 godot --headless --path . res://tools/guide_test.tscn              # corner and pit guidance, box crew
 godot --headless --path . res://tools/damage_test.tscn

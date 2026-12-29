@@ -44,6 +44,9 @@ var _intact := true                              # undamaged: the body is two me
 var _detailed := true
 var _disc_material: StandardMaterial3D
 var level := CarMeshBuilder.PLAYER      # which of the model's detail levels is worn
+var rain_lights := false                # the endplate strips burn only in the rain
+var _strips: Array[MeshInstance3D] = []
+var _strip_material: ShaderMaterial
 var _keyed: Array = []                  # [MeshInstance3D, mesh name] for every modelled part
 var _merged: Array = []                 # the same for the two one-piece bodies
 var _gear_label: Label3D
@@ -220,6 +223,20 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	_led_material = ShaderMaterial.new()
 	_led_material.shader = LED
 	_named("led", _led_material)
+
+	# Thin upright strips down the trailing edge of each rear-wing endplate.
+	_strip_material = ShaderMaterial.new()
+	_strip_material.shader = LED
+	_strip_material.set_shader_parameter("brightness", 0.0)
+	_strip_material.set_shader_parameter("half_size", Vector2(0.001, 0.001))
+	var strip := BoxMesh.new()
+	strip.size = Vector3(0.016, 0.30, 0.012)
+	_strips.clear()
+	for side: float in [-1.0, 1.0]:
+		var lit := _part(strip, _strip_material, _holders[DamageModel.Zone.REAR_WING])
+		lit.position = Vector3(side * 0.527, 0.82, 2.53)
+		lit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_strips.append(lit)
 
 	_disc_material = StandardMaterial3D.new()
 	_disc_material.albedo_color = Color(0.09, 0.09, 0.10)
@@ -558,6 +575,12 @@ func parts_visible() -> Array:
 func set_helmet_visible(value: bool) -> void:
 	_helmet.visible = value
 
+func strips() -> Array[MeshInstance3D]:
+	return _strips
+
+func strip_material() -> ShaderMaterial:
+	return _strip_material
+
 func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led_on: bool, car: FormulaCarController = null) -> void:
 	_spin = fmod(_spin - speed / CarMeshBuilder.WHEEL_R * delta, TAU)
 	for i in _wheels.size():
@@ -574,7 +597,9 @@ func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led
 		_flap.rotation.x = lerpf(-0.6, -0.02, _flap_angle)
 	if _led_material != null:
 		_led_material.set_shader_parameter("blink", 1.0 if led_on else 0.0)
-		_led_material.set_shader_parameter("brightness", 4.0 if led_on else 0.8)
+		_led_material.set_shader_parameter("brightness", 6.0 if led_on else 0.8)
+		_strip_material.set_shader_parameter("blink", 1.0 if led_on else 0.0)
+		_strip_material.set_shader_parameter("brightness", 2.6 if rain_lights else 0.0)
 
 func _animate_details(delta: float, car: FormulaCarController, steer: float) -> void:
 	# Discs soak up heat under braking and give it back to the air.

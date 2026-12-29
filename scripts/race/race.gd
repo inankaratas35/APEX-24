@@ -22,6 +22,7 @@ var _air_time: Dictionary = {}      # car -> seconds since it left the ground
 var _scrape_clock := 0.0
 var driver_input: DriverInput
 var weather_fx: WeatherFx
+var rain_lights: RainLights
 var debris: DebrisPool
 var guide: RacingLineRenderer
 var pit: PitSystem
@@ -139,6 +140,8 @@ func _ready() -> void:
 	cars[local_index].shifted.connect(audio.shift)
 	weather_fx = WeatherFx.new()
 	add_child(weather_fx)
+	rain_lights = RainLights.new()
+	add_child(rain_lights)
 	hud = HUD.new()
 	add_child(hud)
 	hud.setup(self)
@@ -733,6 +736,8 @@ func _process(delta: float) -> void:
 			# The player's car in full, the ones alongside nearly so, the rest lighter.
 			var close := 22.0 if car.visual.level == CarMeshBuilder.NEAR else 18.0
 			car.visual.set_level(CarMeshBuilder.PLAYER if i == local_index else (CarMeshBuilder.NEAR if to.length_squared() < close * close else CarMeshBuilder.MID))
+		if car.visual != null:
+			car.visual.rain_lights = env.wetness > 0.2
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
 		_present_pit(i, car)
 	_pulse_pit_box()
@@ -742,7 +747,8 @@ func _process(delta: float) -> void:
 	_warned_troll = trolled
 	_place_beacon()
 	var sheltered := track.in_tunnel(me.s)
-	weather_fx.update_weather(rig.camera, 0.0 if sheltered else env.rain)
+	weather_fx.update_weather(rig.camera, 0.0 if sheltered else env.rain, delta)
+	rain_lights.update(cars, local_index, rig.camera, env.wetness)
 	_update_audio(me, delta, sheltered)
 	hud.refresh(delta)
 

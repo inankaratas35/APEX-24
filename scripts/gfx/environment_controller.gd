@@ -120,6 +120,9 @@ func _apply_look(l: Dictionary) -> void:
 	sun.rotation_degrees = Vector3(-float(l["sun_elevation"]), 35.0, 0.0)
 	_apply_brightness()
 	_apply_fog(l)
+	# Screen glow lets lamps bloom in the rain and at night without burning out the pale sky;
+	# the dry daytime looks keep the gentler soft light.
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN if wetness > 0.2 or night > 0.5 else Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	environment.fog_light_color = (l["horizon"] as Color)
 	# Far things take on the colour of the sky behind them, and glow towards the sun.
 	environment.fog_aerial_perspective = l["aerial"]

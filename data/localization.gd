@@ -199,6 +199,7 @@ const S := {
 	"hud_simple": ["Sade", "Simple"],
 	"hud_scale": ["HUD Boyutu", "HUD Size"],
 	"hud_shake": ["Çarpmada HUD Sarsılsın", "Shake the HUD on Impact"],
+	"lens_drops": ["Mercekte Su Damlaları", "Water Drops on the Lens"],
 	"part_front_wing": ["ÖN KANAT", "FRONT WING"],
 	"part_nose": ["BURUN", "NOSE"],
 	"part_rear_wing": ["ARKA KANAT", "REAR WING"],

@@ -64,6 +64,24 @@ static func normal_map(kind: String) -> ImageTexture:
 	_cache[kind] = tex
 	return tex
 
+## A lumpy, soft-edged cloud of droplets or smoke.
+static func puff() -> ImageTexture:
+	if _cache.has("puff"):
+		return _cache["puff"]
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	var lumps := _noise(0.045, 41)
+	for y in 128:
+		for x in 128:
+			var d := Vector2(x - 63.5, y - 63.5).length() / 63.5
+			var n := lumps.get_noise_2d(x, y)
+			var body := pow(clampf(1.0 - d * (1.0 - n * 0.55), 0.0, 1.0), 1.3)
+			var alpha := body * clampf(0.75 + n * 0.8, 0.0, 1.0) * (1.0 - smoothstep(0.8, 1.0, d))
+			img.set_pixel(x, y, Color(1, 1, 1, alpha))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cache["puff"] = tex
+	return tex
+
 static func soft_dot() -> ImageTexture:
 	if _cache.has("dot"):
 		return _cache["dot"]

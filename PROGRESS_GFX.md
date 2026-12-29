@@ -15,7 +15,7 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - [x] 6. Asfalt ve zemin
 - [x] 7. Ağaçlar ve pist kenarı
 - [x] 8. Yağmur atmosferi, ıslak yol
-- [ ] 9. Kırmızı arka ışık, bloom, sprey
+- [x] 9. Kırmızı arka ışık, bloom, sprey
 - [ ] 10. Performans, son kontrol, rapor
 
 ## Notlar
@@ -94,4 +94,16 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
   Ekran dışı için gökyüzü yansıması kullanılıyor (ReflectionProbe gerekmedi).
 - SSR kapalı ayarlarda yol yeni gri gökyüzü rengiyle parlıyor.
 - 24 araç, yağmur: Orta 199, Yüksek 168, Ultra 133 FPS.
+
+### ADIM 9 notları
+- Arka ışık: ortası sıcak beyaz-kırmızı, çevresi doygun kırmızı; yanıp söner ama tam sönmez. Kanat yan plakalarında
+  yalnız yağmurda yanan dikey LED şeritler (hasarda kanatla birlikte kopar).
+- Oyuncu ve en yakın 4 araçta gölgesiz, kısa menzilli kırmızı ışık; her birinin yolda bakana doğru uzayan yansıması.
+- Glow: ADDITIVE uzakta spreyi ve beyazları patlattı; SCREEN seçildi. Yalnız yağmur ve gecede uygulanıyor, kuru
+  gündüz görünümü değişmesin diye orada SOFTLIGHT kaldı.
+- Sprey: yumuşak, rastgele dönen duman dokulu bulut; araç hızının yarısıyla çıkıp geride şişiyor, 80 km/h altında az,
+  200 km/h üstünde yoğun; lambaya yakın kısmı kızarıyor. Parçacık sayısı grafik ayarından geliyor.
+- Yağmur çizgileri hıza göre eğiliyor; mercek damlaları Ayarlar'dan kapatılabiliyor.
+- 24 araç, yağmur: Çok Düşük 229, Düşük 205, Orta 185, Yüksek 150, Ultra 129 FPS.
+- Yeni test: tools/spray_test. Yeni ekran görüntüsü kipi: `screenshot.tscn -- <klasör> follow`.
 

@@ -7,9 +7,12 @@ var sparks: GPUParticles3D
 var smoke: GPUParticles3D
 var engine_smoke: GPUParticles3D
 
+const SPRAY_SLOW := 22.0    # 80 km/h: only a little below this
+const SPRAY_FAST := 55.6    # 200 km/h: as thick as it gets
+
 func _ready() -> void:
 	spray = ParticleFactory.spray(int(Settings.gfx["spray"]))
-	spray.position = Vector3(0, 0.15, 2.25)
+	spray.position = Vector3(0, 0.18, 2.2)
 	add_child(spray)
 	sparks = ParticleFactory.sparks()
 	sparks.position = Vector3(0, 0.08, 1.6)
@@ -29,6 +32,11 @@ func update_fx(speed: float, wetness: float, on_kerb: bool, lockup: bool, near: 
 	spray.emitting = spraying
 	spray.visible = spraying
 	if spraying:
-		spray.amount_ratio = clampf(wetness * speed / 60.0, 0.1, 1.0)
+		var pace := clampf((speed - SPRAY_SLOW) / (SPRAY_FAST - SPRAY_SLOW), 0.0, 1.0)
+		spray.amount_ratio = clampf(lerpf(0.1, 1.0, pace) * wetness, 0.05, 1.0)
+		var cloud := spray.draw_pass_1.surface_get_material(0) as ShaderMaterial
+		cloud.set_shader_parameter("thickness", lerpf(0.5, 1.0, pace))
+		cloud.set_shader_parameter("lamp", 1.0 if wetness > 0.2 else 0.0)
+		cloud.set_shader_parameter("lamp_world", global_transform * Vector3(0.0, 0.4, 2.7))
 	sparks.emitting = near and ((speed > 45.0 and on_kerb and wetness < 0.6) or scraping)
 	smoke.emitting = near and lockup and wetness < 0.4

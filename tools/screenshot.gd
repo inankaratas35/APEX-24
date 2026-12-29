@@ -2,7 +2,8 @@ extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
-##       corner | pitentry | crew | debris | custom | troll | hud | light
+##       corner | pitentry | crew | debris | custom | troll | hud | light | follow
+## follow: at 250 km/h behind another car, for spray, rear lights and drops.
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
 var out_dir := "user://"
@@ -148,7 +149,7 @@ func _run(track: int, weather: String) -> void:
 		return
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light"]
+	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -331,6 +332,41 @@ func _staged(race: Node, tag: String) -> void:
 			camera.look_at(race.track.point_at(i * race.track.step) + Vector3.UP * 3.0)
 			await _frames(30)
 			await _capture(tag + "_bridge")
+	elif shot == "follow":
+		_clear_road(race)
+		race.hud.visible = false
+		# GLOW=0 additive, 1 screen, 2 softlight, on the same frames.
+		if OS.get_environment("GLOW") != "":
+			race.env.environment.glow_blend_mode = int(OS.get_environment("GLOW"))
+		if OS.get_environment("GUIDE") == "0":
+			race.guide.visible = false
+		var leader: FormulaCarController = race.cars[(race.local_index + 1) % race.cars.size()]
+		var mine := 80.0
+		for entry in [["near", 9.0, 1], ["far", 28.0, 1], ["chase", 14.0, 0], ["slow", 9.0, 1], ["side", 9.0, 0]]:
+			var pace := 17.0 if entry[0] == "slow" else 70.0
+			race.rig.mode = entry[2]
+			race.rig.set_process(true)
+			# Both move for long enough that the cloud is fully formed.
+			var until := Time.get_ticks_msec() + 2200
+			while Time.get_ticks_msec() < until:
+				mine = fposmod(mine + pace * get_process_delta_time(), t.length)
+				_drive_to(race, mine, pace)
+				leader.s = fposmod(mine + entry[1], t.length)
+				leader.idx = t.index_at(leader.s)
+				var lane := t.line[leader.idx]
+				leader.place(t.point_at(leader.s, lane), t.yaw_at(leader.s))
+				leader.lateral = lane
+				leader.vx = pace
+				leader.wetness = car.wetness
+				leader.ghost = false
+				car.ghost = false
+				if entry[0] == "side":
+					# The race keeps running, or the spray would stop being updated.
+					race.rig.set_process(false)
+					race.rig.camera.global_position = leader.position + Basis(Vector3.UP, leader.yaw) * Vector3(-13.0, 3.0, 7.0)
+					race.rig.camera.look_at(leader.position + Basis(Vector3.UP, leader.yaw) * Vector3(0.0, 0.6, 4.0))
+				await get_tree().process_frame
+			await _capture("%s_%s" % [tag, entry[0]])
 	elif shot == "pitentry":
 		_clear_road(race)
 		car.pit_request = true

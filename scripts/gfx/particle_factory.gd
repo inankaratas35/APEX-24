@@ -55,6 +55,9 @@ static func _grow(from: float, to: float) -> CurveTexture:
 	t.curve = c
 	return t
 
+const RAIN_STREAK := preload("res://shaders/rain_streak.gdshader")
+const SPRAY := preload("res://shaders/spray.gdshader")
+
 static func rain(amount: int, area: float, streak: float, alpha: float) -> GPUParticles3D:
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
@@ -64,25 +67,53 @@ static func rain(amount: int, area: float, streak: float, alpha: float) -> GPUPa
 	pm.initial_velocity_min = 24.0
 	pm.initial_velocity_max = 30.0
 	pm.gravity = Vector3(0, -4, 0)
-	var p := _emitter(amount, 0.7, pm, _quad(Vector2(0.008, streak), Color(0.75, 0.82, 0.93, alpha), BaseMaterial3D.BILLBOARD_FIXED_Y, 0.0, false, 2.0))
+	var material := ShaderMaterial.new()
+	material.shader = RAIN_STREAK
+	material.set_shader_parameter("tint", Color(0.75, 0.82, 0.93, alpha))
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.008, streak)
+	quad.material = material
+	var p := _emitter(amount, 0.7, pm, quad)
 	p.visibility_aabb = AABB(Vector3(-area, -30, -area), Vector3(area * 2, 40, area * 2))
 	p.preprocess = 0.7
 	return p
 
+## The cloud behind the rear tyres.  Puffs stay in the world, start with much of the car's own
+## speed and lose it to drag, so the cloud hangs back and swells.
 static func spray(amount: int) -> GPUParticles3D:
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(0.75, 0.05, 0.1)
-	pm.direction = Vector3(0, 0.45, 1)
-	pm.spread = 16.0
-	pm.initial_velocity_min = 5.0
-	pm.initial_velocity_max = 13.0
-	pm.gravity = Vector3(0, -3.5, 0)
+	pm.emission_box_extents = Vector3(0.85, 0.06, 0.2)
+	pm.direction = Vector3(0, 0.55, 1)
+	pm.spread = 20.0
+	pm.initial_velocity_min = 2.5
+	pm.initial_velocity_max = 8.0
+	pm.inherit_velocity_ratio = 0.55
+	pm.damping_min = 26.0
+	pm.damping_max = 42.0
+	pm.gravity = Vector3(0, -0.9, 0)
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
 	pm.scale_min = 0.7
-	pm.scale_max = 1.3
-	pm.scale_curve = _grow(0.5, 2.6)
-	pm.color_ramp = _fade(0.11)
-	return _emitter(amount, 0.95, pm, _quad(Vector2(1.0, 1.0), Color(0.80, 0.84, 0.90, 1.0), BaseMaterial3D.BILLBOARD_PARTICLES, 0.0, true, 2.5))
+	pm.scale_max = 1.35
+	pm.scale_curve = _grow(0.85, 3.6)
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.08, 0.45, 1.0])
+	ramp.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.68), Color(1, 1, 1, 0.36), Color(1, 1, 1, 0.0)])
+	var fade := GradientTexture1D.new()
+	fade.gradient = ramp
+	pm.color_ramp = fade
+	var material := ShaderMaterial.new()
+	material.shader = SPRAY
+	material.set_shader_parameter("puff", TextureFactory.puff())
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	quad.material = material
+	var p := _emitter(amount, 1.0, pm, quad)
+	# Drawn after the road's other see-through things, and seen long after the car has moved on.
+	p.visibility_aabb = AABB(Vector3(-45, -6, -45), Vector3(90, 18, 90))
+	p.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH
+	return p
 
 static func sparks() -> GPUParticles3D:
 	var pm := ParticleProcessMaterial.new()
