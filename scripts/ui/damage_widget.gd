@@ -47,14 +47,15 @@ func _zone(rect: Rect2, zone: int) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 92, 168), Color(0.04, 0.05, 0.07, 0.82))
-	_zone(Rect2(10, 8, 34, 12), DamageModel.Zone.FRONT_WING_L)
-	_zone(Rect2(48, 8, 34, 12), DamageModel.Zone.FRONT_WING_R)
-	draw_line(Vector2(46, 20), Vector2(46, 58), Color(0.7, 0.73, 0.8), 3.0)
-	# Wheels stand for the suspension at each end.
-	for x in [8, 68]:
-		_zone(Rect2(x, 28, 16, 28), DamageModel.Zone.SUSPENSION_F)
-		_zone(Rect2(x, 108, 16, 32), DamageModel.Zone.SUSPENSION_R)
-	_zone(Rect2(28, 60, 10, 46), DamageModel.Zone.FLOOR)
-	_zone(Rect2(54, 60, 10, 46), DamageModel.Zone.FLOOR)
-	_zone(Rect2(40, 92, 12, 40), DamageModel.Zone.ENGINE)
+	_zone(Rect2(10, 8, 30, 12), DamageModel.Zone.FRONT_WING_L)
+	_zone(Rect2(52, 8, 30, 12), DamageModel.Zone.FRONT_WING_R)
+	_zone(Rect2(41, 12, 10, 40), DamageModel.Zone.NOSE)
+	_zone(Rect2(8, 28, 16, 28), DamageModel.Zone.WHEEL_FL)
+	_zone(Rect2(68, 28, 16, 28), DamageModel.Zone.WHEEL_FR)
+	_zone(Rect2(8, 108, 16, 32), DamageModel.Zone.WHEEL_RL)
+	_zone(Rect2(68, 108, 16, 32), DamageModel.Zone.WHEEL_RR)
+	_zone(Rect2(26, 58, 12, 48), DamageModel.Zone.SIDEPOD_L)
+	_zone(Rect2(54, 58, 12, 48), DamageModel.Zone.SIDEPOD_R)
+	_zone(Rect2(40, 66, 12, 46), DamageModel.Zone.ENGINE_COVER)
+	_zone(Rect2(30, 118, 32, 22), DamageModel.Zone.FLOOR)
 	_zone(Rect2(18, 148, 56, 12), DamageModel.Zone.REAR_WING)

@@ -87,6 +87,7 @@ func _ready() -> void:
 		car.damage_mode = damage_mode
 		car.impacted.connect(_on_wall_impact.bind(car))
 		car.damage.changed.connect(_on_damage.bind(car))
+		car.damage.detached.connect(_on_detached.bind(car))
 		var tyre := TireSet.suited(env.wetness)
 		if int(entry["peer"]) == 0:
 			tyre = TireSet.suited(env.wetness, [TireSet.Compound.SOFT, TireSet.Compound.MEDIUM, TireSet.Compound.MEDIUM, TireSet.Compound.HARD][car.driver_index % 4])
@@ -170,6 +171,17 @@ func _on_car_contact(a: FormulaCarController, b: FormulaCarController, n: Vector
 func _on_damage(lost: float, car: FormulaCarController) -> void:
 	if debris != null and lost > 0.05:
 		debris.shatter(car.position + car.forward() * 1.8, car.velocity(), clampi(int(lost * 30.0), 3, 30))
+
+## A part has just been torn off a car.
+func _on_detached(zone: int, car: FormulaCarController) -> void:
+	var at := car.position + Vector3.UP * 0.4 + car.forward() * (1.8 if zone <= DamageModel.Zone.NOSE else -0.4)
+	if debris != null:
+		debris.shatter(at, car.velocity(), 14)
+		debris.spark(at, car.yaw)
+	if audio != null and (car == local_car() or car.position.distance_to(local_car().position) < 60.0):
+		# A layered crunch: the blow and the carbon giving way.
+		audio.play("crash_heavy", -3.0, 1.15)
+		audio.play("crash_light", -2.0, 0.72)
 
 func local_car() -> FormulaCarController:
 	return cars[local_index]

@@ -66,7 +66,7 @@ static func read_car(buffer: StreamPeerBuffer) -> Dictionary:
 	state["steer"] = buffer.get_16() / 10000.0
 	state["flags"] = buffer.get_u8()
 	state["completed"] = buffer.get_8()
-	state["damage"] = (buffer.get_data(DamageModel.COUNT)[1] as PackedByteArray)
+	state["damage"] = (buffer.get_data(DamageModel.BYTES)[1] as PackedByteArray)
 	state["compound"] = buffer.get_u8()
 	state["wear"] = buffer.get_u8() / 255.0
 	var pit_byte := buffer.get_u8()

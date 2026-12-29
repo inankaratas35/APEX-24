@@ -50,7 +50,7 @@ func _run() -> void:
 	_crash(race, 30.0, 0.55)
 	var z := car.damage.zones
 	_check(z[DamageModel.Zone.FRONT_WING_R] < 0.6, "hard nose impact breaks the right front wing (%.2f)" % z[DamageModel.Zone.FRONT_WING_R])
-	_check(z[DamageModel.Zone.REAR_WING] > 0.95, "rear wing untouched by a nose impact")
+	_check(z[DamageModel.Zone.REAR_WING] > 0.95 and z[DamageModel.Zone.WHEEL_RL] > 0.95, "rear wing untouched by a nose impact")
 	_check(car.grip_front < 0.97 and car.downforce_front < 0.95 and car.drag_mult > 1.01, "front damage costs front grip and adds drag")
 	var bytes := car.damage.to_bytes()
 	var copy := DamageModel.new()
@@ -60,7 +60,7 @@ func _run() -> void:
 	add_child(visual)
 	visual.setup(0)
 	for i in DamageModel.COUNT:
-		copy.zones[i] = 0.1
+		copy.zones[i] = 0.0
 	visual.set_damage(copy)
 	_check(visual.parts_visible() == [false, false, false], "destroyed wings come off the model")
 	copy.repair()
@@ -73,11 +73,11 @@ func _run() -> void:
 	_check(car.drs_broken and car.downforce_rear < 0.95, "rear impact disables DRS and costs rear downforce")
 	car.damage.repair()
 	car.damage.tick(1.0)
-	car.damage.impact(14.0, Vector2(1, 0), DamageModel.Mode.STANDARD, false)
-	_check(absf(car.steer_pull) > 0.01 and car.bumpiness > 0.1, "side impact bends the suspension")
+	car.damage.impact(14.0, Vector2(0.75, 0.66), DamageModel.Mode.STANDARD, false)
+	_check(absf(car.steer_pull) > 0.01 and car.bumpiness > 0.1, "a blow on a wheel bends the suspension")
 	# A badly damaged car still drives back to the pits.
 	for i in DamageModel.COUNT:
-		car.damage.zones[i] = 0.0
+		car.damage.zones[i] = DamageModel.BENT_WHEEL if i >= DamageModel.Zone.WHEEL_FL else 0.0
 	car.apply_condition()
 	car.reset_to_track()
 	car.place(race.track.point_at(20.0), race.track.yaw_at(20.0))
@@ -102,5 +102,81 @@ func _run() -> void:
 			car.apply_condition()
 			_check(car.damage.terminal(mode) and car.power_mult == 0.0, "Realistic: a destroyed car is terminal")
 		race.free()
+	_zones()
 	print("DAMAGE TEST: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+## The stages of every zone and what losing each part costs.
+func _zones() -> void:
+	var std := DamageModel.Mode.STANDARD
+	var real := DamageModel.Mode.REALISTIC
+	var model := DamageModel.new()
+	var torn: Array = []
+	model.detached.connect(func(zone: int) -> void: torn.append(zone))
+	model.impact(7.0, Vector2(-0.3, 1.0), std, false)
+	var left := model.zones[DamageModel.Zone.FRONT_WING_L]
+	_check(left > 0.6 and left < 0.85 and torn.is_empty(), "minor stage: a 7 m/s nose tap scuffs the wing (%.2f)" % left)
+	model.tick(1.0)
+	model.impact(8.0, Vector2(-0.3, 1.0), std, false)
+	left = model.zones[DamageModel.Zone.FRONT_WING_L]
+	_check(left > 0.25 and left < 0.6, "heavy stage: a second knock leaves it hanging (%.2f)" % left)
+	model.tick(1.0)
+	model.impact(10.0, Vector2(-0.3, 1.0), std, false)
+	_check(model.gone(DamageModel.Zone.FRONT_WING_L) and torn.has(DamageModel.Zone.FRONT_WING_L), "detachment: below 25% the wing comes off")
+	_check(not model.gone(DamageModel.Zone.REAR_WING), "the other end stays on")
+
+	model.repair()
+	torn.clear()
+	model.tick(1.0)
+	model.impact(22.0, Vector2(0.75, 0.66), std, false)
+	_check(not model.gone(DamageModel.Zone.WHEEL_FR) and model.zones[DamageModel.Zone.WHEEL_FR] > 0.0, "Standard: a wheel bends but never comes off")
+	model.tick(1.0)
+	model.impact(30.0, Vector2(0.75, 0.66), real, false)
+	_check(model.gone(DamageModel.Zone.WHEEL_FR) and torn.has(DamageModel.Zone.WHEEL_FR), "Realistic: the wheel is torn off")
+
+	var car := FormulaCarController.new()
+	model.repair()
+	model.zones[DamageModel.Zone.FRONT_WING_L] = 0.0
+	model.zones[DamageModel.Zone.FRONT_WING_R] = 0.0
+	model.apply_to(car, std)
+	_check(car.downforce_front < 0.45 and car.grip_front < 0.85 and car.drag_mult > 1.02, "no front wing: heavy understeer (downforce %.2f, grip %.2f) and drag" % [car.downforce_front, car.grip_front])
+	model.repair()
+	model.zones[DamageModel.Zone.REAR_WING] = 0.0
+	model.apply_to(car, std)
+	_check(car.drs_broken and car.downforce_rear < 0.6 and car.grip_rear < 0.95, "no rear wing: no DRS, loose tail")
+	model.repair()
+	model.zones[DamageModel.Zone.WHEEL_FL] = 0.3
+	model.apply_to(car, std)
+	_check(car.steer_pull < -0.03 and car.bumpiness > 0.5, "bent left front: pulls left (%.3f) and wobbles" % car.steer_pull)
+	model.repair()
+	model.zones[DamageModel.Zone.SIDEPOD_L] = 0.2
+	model.apply_to(car, std)
+	var fresh := car.power_mult
+	for i in 1200:
+		model.tick(DT)
+	model.apply_to(car, std)
+	_check(model.heat > 0.2 and car.power_mult < fresh - 0.04, "holed radiator: power fades over 20 s (%.2f -> %.2f)" % [fresh, car.power_mult])
+	var copy := DamageModel.new()
+	copy.from_bytes(model.to_bytes())
+	_check(absf(copy.heat - model.heat) < 0.01 and absf(copy.total_loss() - model.total_loss()) < 0.05, "zones and heat replicate")
+	car.free()
+
+	var visual := CarVisual.new()
+	add_child(visual)
+	visual.setup(4)
+	var hurt := DamageModel.new()
+	hurt.zones[DamageModel.Zone.SIDEPOD_L] = 0.4
+	visual.set_damage(hurt)
+	_check(visual.parts.leaking(DamageModel.Zone.SIDEPOD_L) and visual.parts.zone_visible(DamageModel.Zone.SIDEPOD_L), "damaged sidepod stays on and leaks vapour")
+	var each := true
+	for zone in DamageModel.COUNT:
+		hurt.repair()
+		hurt.zones[zone] = 0.0
+		visual.set_damage(hurt)
+		for other in DamageModel.COUNT:
+			each = each and visual.parts.zone_visible(other) == (other != zone)
+	_check(each, "all %d zones come off the model on their own" % DamageModel.COUNT)
+	hurt.repair()
+	visual.set_damage(hurt)
+	_check(range(DamageModel.COUNT).all(func(zone: int) -> bool: return visual.parts.zone_visible(zone)), "a repair puts every part back")
+	visual.free()

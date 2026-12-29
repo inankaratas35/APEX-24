@@ -8,7 +8,7 @@ Pit crew stays the project's own pair (Şef Düdük + Cıvata, scripts/race/pit_
 - [x] 2. Smaller pit signage, BOX BOX button + radio, pit route arrows
 - [x] 3. Audio rework (48 kHz, 7 bands, buses, verify_audio.py)
 - [x] 4. Gamepad bindings, menu focus, controller settings, haptics
-- [ ] 5. Zone-based destructible car (detachable parts)
+- [x] 5. Zone-based destructible car (detachable parts)
 - [ ] 6. TrackDebrisManager (RigidBody3D hazards, MP sync)
 - [ ] 7. Contact dynamics, rollover/flip, visual polish
 - [ ] 8. Garage car customizer (saved + synced)

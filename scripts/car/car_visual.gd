@@ -15,11 +15,8 @@ var _helmet: Node3D
 var _wheels: Array[Node3D] = []
 var _steer_pivots: Array[Node3D] = []
 var _flap: Node3D
-var _wing_left: Node3D
-var _wing_right: Node3D
-var _plate_left: MeshInstance3D
-var _plate_right: MeshInstance3D
-var _rear_wing: Node3D
+var parts: DestructibleCarSystem
+var _holders: Array[Node3D] = []      # per zone, where its meshes live (car coordinates)
 var _paint: ShaderMaterial
 var _tyres: Array[MeshInstance3D] = []
 var _compound := -1
@@ -96,20 +93,37 @@ func setup(index: int) -> void:
 	_part(meshes["carbon"], shared["carbon"])
 	_part(meshes["suit"], shared["suit"])
 
-	_wing_left = _breakable(Vector3(-0.1, 0.18, -2.7))
-	_wing_right = _breakable(Vector3(0.1, 0.18, -2.7))
-	_rear_wing = _breakable(Vector3(0, 0.45, 2.2))
-	for entry in [[_wing_left, "fw_l"], [_wing_right, "fw_r"], [_rear_wing, "rw"]]:
-		var holder: Node3D = entry[0].get_child(0)
-		_part(meshes[entry[1] + "_paint"], paint, holder)
-		_part(meshes[entry[1] + "_carbon"], shared["carbon"], holder)
-	_plate_left = _part(meshes["fw_l_plate"], paint, _wing_left.get_child(0))
-	_plate_right = _part(meshes["fw_r_plate"], paint, _wing_right.get_child(0))
+	parts = DestructibleCarSystem.new(self)
+	_holders.clear()
+	_holders.resize(DamageModel.COUNT)
+	# zone: [hinge point, [mesh, material], ...]
+	var carbon: Material = shared["carbon"]
+	var layout := {
+		DamageModel.Zone.FRONT_WING_L: [Vector3(-0.1, 0.18, -2.7), ["fw_l_paint", paint], ["fw_l_carbon", carbon], ["fw_l_plate", paint]],
+		DamageModel.Zone.FRONT_WING_R: [Vector3(0.1, 0.18, -2.7), ["fw_r_paint", paint], ["fw_r_carbon", carbon], ["fw_r_plate", paint]],
+		DamageModel.Zone.NOSE: [Vector3(0, 0.36, -1.45), ["nose_paint", paint], ["nose_carbon", carbon]],
+		DamageModel.Zone.REAR_WING: [Vector3(0, 0.45, 2.2), ["rw_paint", paint], ["rw_carbon", carbon]],
+		DamageModel.Zone.SIDEPOD_L: [Vector3(-0.4, 0.3, -0.4), ["pod_l_paint", paint], ["pod_l_carbon", carbon]],
+		DamageModel.Zone.SIDEPOD_R: [Vector3(0.4, 0.3, -0.4), ["pod_r_paint", paint], ["pod_r_carbon", carbon]],
+		DamageModel.Zone.ENGINE_COVER: [Vector3(0, 0.5, 0.3), ["cover_paint", paint], ["cover_carbon", carbon]],
+		DamageModel.Zone.FLOOR: [Vector3(0, 0.2, 1.7), ["diffuser_carbon", carbon]],
+		DamageModel.Zone.WHEEL_FL: [Vector3(-0.2, 0.33, CarMeshBuilder.FRONT_Z), ["susp_fl", carbon]],
+		DamageModel.Zone.WHEEL_FR: [Vector3(0.2, 0.33, CarMeshBuilder.FRONT_Z), ["susp_fr", carbon]],
+		DamageModel.Zone.WHEEL_RL: [Vector3(-0.2, 0.33, CarMeshBuilder.REAR_Z), ["susp_rl", carbon]],
+		DamageModel.Zone.WHEEL_RR: [Vector3(0.2, 0.33, CarMeshBuilder.REAR_Z), ["susp_rr", carbon]],
+	}
+	for zone: int in layout:
+		var spec: Array = layout[zone]
+		var hinge := _breakable(spec[0])
+		_holders[zone] = hinge.get_child(0)
+		for k in range(1, spec.size()):
+			_part(meshes[spec[k][0]], spec[k][1], _holders[zone])
+		parts.add(zone, hinge)
 
 	_flap = Node3D.new()
 	_flap.position = Vector3(0, 0.95, 2.26)
 	_flap.rotation.x = -0.6
-	add_child(_flap)
+	_holders[DamageModel.Zone.REAR_WING].add_child(_flap)
 	_part(meshes["flap"], paint, _flap)
 
 	_led_material = ShaderMaterial.new()
@@ -131,6 +145,7 @@ func setup(index: int) -> void:
 		_tyres.append(_part(meshes[kind + "_tyre"], shared["tyre"], spin))
 		_part(meshes[kind + "_rim"], shared["rim"], spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_wheels.append(spin)
+		parts.add(DamageModel.Zone.WHEEL_FL + i, pivot)
 		if front:
 			_steer_pivots.append(pivot)
 
@@ -210,7 +225,7 @@ func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 				m.size = Vector3(0.025, 0.06, 0.2)
 				_part(m, trim, _helmet).position = Vector3(side * 0.09, 0.88, 0.13)
 
-func _label(text: String, size: int, color: Color, pos: Vector3, rot: Vector3, pixel: float) -> void:
+func _label(text: String, size: int, color: Color, pos: Vector3, rot: Vector3, pixel: float, zone: int = -1) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = size
@@ -222,15 +237,19 @@ func _label(text: String, size: int, color: Color, pos: Vector3, rot: Vector3, p
 	l.rotation = rot
 	l.double_sided = false
 	l.visibility_range_end = 70.0
-	add_child(l)
+	if zone < 0:
+		add_child(l)
+	else:
+		_holders[zone].add_child(l)
 
 func _build_decals(data: Dictionary, team: Dictionary) -> void:
 	var number := str(int(data["number"]))
 	var ink: Color = Color.WHITE if (team["primary"] as Color).get_luminance() < 0.55 else Color.BLACK
 	_label(number, 96, ink, Vector3(0, 0.60, -1.35), Vector3(-PI * 0.5 + 0.12, 0, 0), 0.0032)
 	for side in [-1.0, 1.0]:
-		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024)
-		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030)
+		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024,
+			DamageModel.Zone.SIDEPOD_L if side < 0.0 else DamageModel.Zone.SIDEPOD_R)
+		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030, DamageModel.Zone.REAR_WING)
 
 ## Translucent hologram look for cars that cannot be hit.
 func set_ghost(on: bool) -> void:
@@ -277,24 +296,12 @@ func _breakable(pivot: Vector3) -> Node3D:
 ## Bends, sheds and removes parts to match the damage zones.
 func set_damage(model: DamageModel) -> void:
 	_paint.set_shader_parameter("scratch", model.scratches)
-	for entry in [[_wing_left, _plate_left, model.zones[DamageModel.Zone.FRONT_WING_L], -1.0], [_wing_right, _plate_right, model.zones[DamageModel.Zone.FRONT_WING_R], 1.0]]:
-		var wing: Node3D = entry[0]
-		var health: float = entry[2]
-		var side: float = entry[3]
-		var bend := clampf((0.85 - health) / 0.55, 0.0, 1.0)
-		wing.rotation = Vector3(-0.10 * bend, side * 0.12 * bend, -side * 0.30 * bend)
-		wing.position.y = 0.18 - 0.07 * bend
-		(entry[1] as MeshInstance3D).visible = health > 0.62
-		wing.visible = health > 0.28
-	var rear: float = model.zones[DamageModel.Zone.REAR_WING]
-	var lean := clampf((0.75 - rear) / 0.5, 0.0, 1.0)
-	_rear_wing.rotation = Vector3(0.28 * lean, 0.0, 0.14 * lean)
-	_rear_wing.visible = rear > 0.2
-	_flap.visible = rear > 0.45
+	parts.apply(model)
 
-## Current state of the breakable parts, for tests.
+## Front wing halves and rear wing, for tests.
 func parts_visible() -> Array:
-	return [_wing_left.visible, _wing_right.visible, _rear_wing.visible]
+	return [parts.zone_visible(DamageModel.Zone.FRONT_WING_L), parts.zone_visible(DamageModel.Zone.FRONT_WING_R),
+		parts.zone_visible(DamageModel.Zone.REAR_WING)]
 
 ## The helmet is hidden while the camera sits inside it.
 func set_helmet_visible(value: bool) -> void:
@@ -305,6 +312,7 @@ func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led
 	for i in _wheels.size():
 		# Mirrored wheels spin the other way in their local frame.
 		_wheels[i].rotation.x = _spin if i % 2 == 1 else -_spin
+	parts.animate(delta, speed)
 	for p in _steer_pivots:
 		# Drawn a little larger than the physics angle, which is a few degrees at speed.
 		p.rotation.y = -clampf(steer * 1.5, -0.5, 0.5)

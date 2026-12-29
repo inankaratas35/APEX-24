@@ -121,11 +121,11 @@ func _staged(race: Node, tag: String) -> void:
 	var t: TrackGenerator = race.track
 	if shot == "damage":
 		var model := car.damage
-		model.zones[DamageModel.Zone.FRONT_WING_L] = 0.1
+		model.zones[DamageModel.Zone.FRONT_WING_L] = 0.0
 		model.zones[DamageModel.Zone.FRONT_WING_R] = 0.45
 		model.zones[DamageModel.Zone.REAR_WING] = 0.55
-		model.zones[DamageModel.Zone.SUSPENSION_F] = 0.4
-		model.zones[DamageModel.Zone.ENGINE] = 0.35
+		model.zones[DamageModel.Zone.WHEEL_FL] = 0.4
+		model.zones[DamageModel.Zone.SIDEPOD_R] = 0.35
 		model.scratches = 0.8
 		car.apply_condition()
 		await _frames(2)
