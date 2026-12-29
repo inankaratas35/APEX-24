@@ -1,5 +1,7 @@
 extends Node
-## Multiplayer integration test, one process per role:
+## Multiplayer integration test, one process per role.  During the race the host damages
+## cars, changes tyres, holds a car in its box and ghosts another; each client must see all
+## of it, and its own damaged car must get repaired through a real pit stop.
 ##   godot --headless --path . res://tools/net_test.tscn -- host 2
 ##   godot --headless --path . res://tools/net_test.tscn -- client
 
@@ -12,6 +14,12 @@ var _ready_sent := false
 var _started := false
 var _snapshots := 0
 var _done := false
+var _race_time := 0.0
+var _staged := false
+var _seen: Dictionary = {}
+var _own_damaged := false
+var _finish_events: Dictionary = {}
+var _early_finish := ""
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -28,24 +36,33 @@ func _setup() -> void:
 			_finish(false, "network failure: " + key))
 	if role == "host":
 		GameState.local_driver = 0
-		GameState.config = {"track": 3, "laps": 1, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true}
+		GameState.config = {"track": 3, "laps": 2, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true, "damage": 2, "start_ghost": true}
 		if not Net.host(PORT):
 			_finish(false, "could not host")
 	else:
 		# Both clients ask for the host's driver: the lobby must hand out free ones.
 		GameState.local_driver = 0
 		Net.snapshot_received.connect(func(_d: PackedByteArray) -> void: _snapshots += 1)
+		Net.race_event.connect(func(event: Dictionary) -> void:
+			if event.get("type", "") == "finish":
+				_finish_events[int(event["car"])] = true)
 		Net.join("127.0.0.1:%d" % PORT)
 
 func _physics_process(delta: float) -> void:
 	_time += delta
-	if _time > 170.0:
+	if _time > 320.0:
 		_finish(false, "timeout")
 		return
 	var scene := get_tree().current_scene
 	if scene != null and scene.scene_file_path.ends_with("race.tscn"):
 		scene.autopilot = true
 		_started = true
+		if scene.director != null and (scene.director.state == "racing" or scene.director.state == "finished"):
+			_race_time += delta
+			if role == "host":
+				_stage(scene)
+			else:
+				_observe(scene)
 		return
 	if scene != null and scene.scene_file_path.ends_with("results.tscn"):
 		_check_results()
@@ -63,6 +80,62 @@ func _physics_process(delta: float) -> void:
 		_ready_sent = true
 		Net.set_ready(true)
 
+## Host: fixed car indices the clients can look for (AI cars sit after the humans).
+func _stage(race: Node) -> void:
+	if _race_time < 12.0:
+		return
+	var picks := _picks(race)
+	if not _staged:
+		_staged = true
+		var hurt: FormulaCarController = race.cars[picks[0]]
+		hurt.damage.zones[DamageModel.Zone.REAR_WING] = 0.3
+		hurt.apply_condition()
+		race.cars[picks[1]].tyres.fit(TireSet.Compound.HARD)
+		var boxed: FormulaCarController = race.cars[picks[2]]
+		boxed.s = race.track.pit_s(race.track.pit_box_u(PitSystem.team_index(boxed)))
+		boxed.idx = race.track.index_at(boxed.s)
+		boxed.place(race.track.point_at(boxed.s, race.track.pit_lateral(TrackGenerator.PIT_BOX_OFFSET)), race.track.yaw_at(boxed.s))
+		boxed.lateral = race.track.pit_lateral(TrackGenerator.PIT_BOX_OFFSET)
+		boxed.pit_state = PitSystem.State.SERVICE
+		boxed.pit_timer = 20.0
+		race.cars[picks[3]].ghost_timer = 20.0
+		for i in race.cars.size():
+			if race.peers[i] > 1:
+				var car: FormulaCarController = race.cars[i]
+				car.damage.zones[DamageModel.Zone.FRONT_WING_L] = 0.2
+				car.apply_condition()
+
+## Four AI cars by grid index, the same on every peer.
+func _picks(race: Node) -> Array:
+	var ai: Array = []
+	for i in race.cars.size():
+		if race.peers[i] == 0:
+			ai.append(i)
+	return [ai[2], ai[5], ai[8], ai[11]]
+
+func _observe(race: Node) -> void:
+	# A client must never decide on its own that a car has finished.
+	for i in race.cars.size():
+		if race.director.info[i]["finished"] and not _finish_events.has(i) and _early_finish == "":
+			_early_finish = "car %d marked finished at t=%.0f without a host event (completed=%d)" % [i, _race_time, race.director.info[i]["completed"]]
+	if _race_time < 12.0:
+		return
+	var picks := _picks(race)
+	if race.cars[picks[0]].damage.zones[DamageModel.Zone.REAR_WING] < 0.5:
+		_seen["damage"] = true
+	if race.cars[picks[1]].tyres.compound == TireSet.Compound.HARD:
+		_seen["tyre"] = true
+	if race.cars[picks[2]].pit_state == PitSystem.State.SERVICE:
+		_seen["pit"] = true
+	if race.cars[picks[3]].ghost and _race_time > 16.0:
+		_seen["ghost"] = true
+	var me: FormulaCarController = race.local_car()
+	if me.damage.zones[DamageModel.Zone.FRONT_WING_L] < 0.4:
+		_own_damaged = true
+		_seen["own_damage"] = true
+	elif _own_damaged and me.damage.total_loss() < 0.05:
+		_seen["own_repair"] = true
+
 func _check_results() -> void:
 	var results: Array = GameState.results
 	var finished := results.filter(func(r: Dictionary) -> bool: return r["finished"]).size()
@@ -71,7 +144,11 @@ func _check_results() -> void:
 		unique[r["driver"]] = true
 	var ok := results.size() == 24 and unique.size() == 24 and finished >= 22
 	if role != "host":
-		ok = ok and _snapshots > 300
+		var missing := ["damage", "tyre", "pit", "ghost", "own_damage", "own_repair"].filter(func(k: String) -> bool: return not _seen.has(k))
+		ok = ok and _snapshots > 300 and missing.is_empty() and _early_finish == ""
+		if _early_finish != "":
+			print("NET TEST client early finish: ", _early_finish)
+		print("NET TEST client replicated: ", _seen.keys(), " missing: ", missing)
 	_finish(ok, "results=%d unique=%d finished=%d snapshots=%d driver=%d" % [results.size(), unique.size(), finished, _snapshots, GameState.local_driver])
 
 func _finish(ok: bool, message: String) -> void:

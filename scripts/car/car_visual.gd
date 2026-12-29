@@ -242,6 +242,8 @@ func set_ghost(on: bool) -> void:
 		_ghost_overlay.shader = load("res://shaders/ghost.gdshader")
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
+		if mesh == _blob:   # the contact shadow is a flat quad: tinting it paints a slab
+			continue
 		mesh.transparency = 0.65 if on else 0.0
 		mesh.material_overlay = _ghost_overlay if on else null
 

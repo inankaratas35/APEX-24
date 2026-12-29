@@ -60,9 +60,9 @@ func update(dt: float, authority: bool) -> void:
 		return
 	race_time += dt
 	for i in cars.size():
-		_track_car(i)
+		_track_car(i, authority)
 
-func _track_car(i: int) -> void:
+func _track_car(i: int, authority: bool) -> void:
 	var d: Dictionary = info[i]
 	var s: float = cars[i].s
 	var length := track.length
@@ -95,7 +95,9 @@ func _track_car(i: int) -> void:
 		fastest_lap = lap_time
 		fastest_driver = cars[i].driver_index
 	lap_completed.emit(i, lap_time)
-	if int(d["completed"]) >= total_laps or winner_time >= 0.0:
+	# Clients only time laps.  Their lap count comes from the host and can be one ahead of the
+	# interpolated car, so finishing is the host's call (sent as a "finish" event).
+	if authority and (int(d["completed"]) >= total_laps or winner_time >= 0.0):
 		_finish(i)
 
 func _finish(i: int) -> void:

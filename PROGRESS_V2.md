@@ -40,5 +40,7 @@ numpy/scipy/pyyaml in `<scratchpad>/venv/`. Commit after each phase: `feat(v2-ph
       Intel UHD iGPU: potato 63-65 / 17-29, low 41-47 / 19-27
 - Ultra ships with SDFGI off (it cost about 10 fps); it can be switched on in Settings > Graphics
 ## Phase 7 — QA & release
-- [ ] validator, all tests, 10-track race, net test (1 host + 2 clients), screenshots reviewed
-- [ ] release.yml, README, MORNING_REPORT_V2.md (Turkish), push
+- [x] validator 0 errors, audio tests, handling/input/damage/pit/ghost tests, 10-track 24-car races in
+      sunny, rain and dynamic weather, net test (1 host + 2 clients) covering damage, tyres, pit, ghost
+- [x] fixed: clients marking cars finished one lap early; ghost tint on the blob shadow
+- [x] screenshots reviewed, release.yml checked (not run: no tag), README, MORNING_REPORT_V2.md, push
