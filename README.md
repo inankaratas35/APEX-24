@@ -28,7 +28,7 @@ Or from a terminal: `godot --path .`
 | Next tyre compound | Q / E | D-pad left |
 | Toggle damage repair | V | D-pad down |
 | Manual pit limiter | L | Left stick click |
-| Timing tower | T | Back |
+| Full standings (you and two either side are always shown) | T | Back |
 | Reset to track | R | D-pad up |
 | Pause | Esc | Start |
 
@@ -36,6 +36,13 @@ Menus work entirely from the gamepad (A confirms, B goes back, LB / RB switch se
 deadzone, steering sensitivity, vibration and a layout for pads without analogue triggers are in
 **Settings > Controller**. The racing line (full / corners only / off), the upcoming-corner arrow and the
 driving assists are in **Settings > Driving**. The starting tyre and ghost mode are chosen in race setup.
+
+## On screen
+
+Only position, lap, speed, gear, rev lights and the map are always up. The damage card, the tyre card,
+the pit strategy panel, sector times and the corner arrow appear when there is something to say, and only
+one big message shows at a time. **Settings > General** offers a full, simple (default) or hidden HUD, its
+size, and whether it shakes on a hard knock.
 
 ## Finding your way
 
@@ -106,6 +113,7 @@ godot --headless --path . res://tools/smoke_test.tscn -- all 1     # 10 tracks, 
 godot --headless --path . res://tools/handling_test.tscn           # real keyboard and gamepad events
 godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends
 godot --headless --path . res://tools/input_test.tscn
+godot --headless --path . res://tools/hud_test.tscn               # what is on screen when, layout, one message at a time
 godot --headless --path . res://tools/guide_test.tscn              # corner and pit guidance, box crew
 godot --headless --path . res://tools/damage_test.tscn
 godot --headless --path . res://tools/pit_test.tscn                # full pit cycle on every track

@@ -2,7 +2,8 @@ extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
-##       corner | pitentry | crew | debris | custom | troll
+##       corner | pitentry | crew | debris | custom | troll | hud | hud
+## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
 var out_dir := "user://"
 var shot := "race"
@@ -73,7 +74,63 @@ func _custom() -> void:
 	sheet.save_png(out_dir.path_join("custom_patterns.png"))
 	print("saved custom_patterns")
 
+## The race screen in the states that matter, from the T-cam and the chase camera.
+func _hud(weather: String) -> void:
+	Settings.use_default_assists()
+	var wanted := OS.get_environment("HUD_SIZE")
+	var size := Vector2i(1600, 900) if wanted == "" else Vector2i(int(wanted.get_slice("x", 0)), int(wanted.get_slice("x", 1)))
+	DisplayServer.window_set_size(size)
+	GameState.config["damage"] = DamageModel.Mode.STANDARD
+	var race: Node = load("res://scenes/race.tscn").instantiate()
+	race.autopilot = true
+	race.end_enabled = false
+	add_child(race)
+	await _frames(20)
+	for i in 60 * 16:
+		race.sim_step(1.0 / 60.0)
+	race.set_physics_process(false)
+	var car: FormulaCarController = race.local_car()
+	car.damage.repair()
+	car.damage.changed.emit(0.0)
+	car.ghost = false
+	car.vx = 68.0
+	race.hud.show_banner("", 0.0)
+	# The autopilot picks tyres for the player's car, which would open the strategy card.
+	race.hud._pit._last = ""
+	race.hud._pit._show_time = 0.0
+	var tag := "hud_%s_%d" % [weather, size.y]
+	var states := ["healthy", "light", "heavy", "pit", "full", "tower"] if weather != "rain" else ["healthy", "light"]
+	for state: String in states:
+		if state == "light":
+			car.damage.zones[DamageModel.Zone.FRONT_WING_L] = 0.7
+			car.damage.changed.emit(0.3)
+		elif state == "heavy":
+			car.damage.zones[DamageModel.Zone.FRONT_WING_L] = 0.0
+			car.damage.zones[DamageModel.Zone.SIDEPOD_R] = 0.45
+			car.damage.changed.emit(0.7)
+			car.tyres.wear = 0.78
+		elif state == "pit":
+			race.toggle_box()
+		elif state == "full":
+			race.toggle_box()
+			car.damage.repair()
+			car.damage.changed.emit(0.0)
+			car.tyres.wear = 0.2
+			Settings.hud_mode = Settings.Hud.FULL
+		elif state == "tower":
+			Settings.hud_mode = Settings.Hud.SIMPLE
+			race.hud.toggle_tower()
+		car.apply_condition()
+		for view in [["tcam", 1], ["chase", 0]]:
+			race.rig.mode = view[1]
+			await _frames(50)
+			await _capture("%s_%s_%s" % [tag, state, view[0]])
+
 func _run(track: int, weather: String) -> void:
+	if shot == "hud":
+		await _hud(weather)
+		get_tree().quit()
+		return
 	if shot == "custom":
 		await _custom()
 		get_tree().quit()

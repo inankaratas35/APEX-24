@@ -1,0 +1,197 @@
+extends Node
+## The race HUD: what is always on screen, what only comes when it is needed, one big
+## message at a time, and nothing over the road.
+##   godot --headless --path . res://tools/hud_test.tscn
+
+const DT := 1.0 / 60.0
+
+var _failures := 0
+var race: Node
+var hud: CanvasLayer
+var car: FormulaCarController
+
+func _ready() -> void:
+	_run.call_deferred()
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	_failures += 0 if ok else 1
+
+## Lets the HUD live for `seconds` without moving the cars.
+func _wait(seconds: float) -> void:
+	for i in int(seconds / DT) + 1:
+		hud.refresh(DT)
+
+func _shown(name: String) -> bool:
+	return hud.visible_rects().has(name)
+
+func _damage(zone: int, health: float) -> void:
+	var lost: float = car.damage.zones[zone] - health
+	car.damage.zones[zone] = health
+	car.damage.changed.emit(maxf(lost, 0.0))
+
+## No two parts on top of each other, all on screen, the road and front tyres clear.
+func _layout(size: Vector2, state: String) -> void:
+	hud.fit(size)
+	_wait(0.5)
+	var rects: Dictionary = hud.visible_rects()
+	var road := Rect2(size.x * 0.30, size.y * 0.26, size.x * 0.40, size.y * 0.52)
+	var bad: Array[String] = []
+	var names: Array = rects.keys()
+	for i in names.size():
+		var a: Rect2 = rects[names[i]]
+		if not Rect2(Vector2.ZERO, size).grow(1.0).encloses(a):
+			bad.append("%s off screen %s" % [names[i], a])
+		if names[i] != "alert" and a.intersects(road):
+			bad.append("%s over the road" % names[i])
+		for j in range(i + 1, names.size()):
+			if a.intersects(rects[names[j]]):
+				bad.append("%s on %s" % [names[i], names[j]])
+	_check(bad.is_empty(), "%s at %dx%d: clean layout %s" % [state, size.x, size.y, bad])
+
+func _run() -> void:
+	Settings.save_path = "user://hud_test.cfg"
+	Settings.use_default_assists()
+	_check(Settings.hud_mode == Settings.Hud.SIMPLE and Settings.hud_scale == 1.0 and Settings.hud_shake, "the HUD starts simple, full size, with shake")
+	Settings.hud_mode = Settings.Hud.FULL
+	Settings.hud_scale = 1.15
+	Settings.hud_shake = false
+	Settings.save_settings()
+	Settings.use_default_assists()
+	Settings.load_settings()
+	_check(Settings.hud_mode == Settings.Hud.FULL and is_equal_approx(Settings.hud_scale, 1.15) and not Settings.hud_shake, "and the choices are remembered")
+	Settings.use_default_assists()
+
+	var font: Font = UiKit.font()
+	var width := func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
+	_check(is_equal_approx(width.call("111"), width.call("888")) and is_equal_approx(width.call("000"), width.call("749")), "digits keep their width")
+	_check(Array("İŞşĞğÇçÖöÜüı".split("")).all(func(c: String) -> bool: return font.has_char(c.unicode_at(0))), "Turkish letters are there")
+
+	GameState.config = {"track": 0, "laps": 5, "weather": "sunny", "equal": true, "difficulty": 1, "ai_fill": true, "damage": DamageModel.Mode.STANDARD}
+	GameState.local_driver = 0
+	GameState.grid = GameState.build_grid({1: 0}, true, 12)
+	race = load("res://scenes/race.tscn").instantiate()
+	race.force_visuals = true
+	race.end_enabled = false
+	add_child(race)
+	race.set_physics_process(false)
+	race.set_process(false)
+	race._place_beacon()
+	hud = race.hud
+	car = race.local_car()
+	for i in 60 * 8:
+		race.sim_step(DT)
+	hud.lights_out()
+	hud.show_banner("", 0.0)
+	# The field may have rubbed the parked player on the way past.
+	car.damage.repair()
+	car.damage.changed.emit(0.0)
+	car.tyres.wear = 0.0
+	car.ghost = false
+	hud.fit(Vector2(1600, 900))
+	_wait(6.0)
+
+	# --- only what is needed ---
+	for name in ["position", "tower", "map", "speed"]:
+		_check(_shown(name), "%s is always there" % name)
+	for name in ["damage", "tyre", "pit", "alert", "timing", "sector"]:
+		_check(not _shown(name), "%s stays away from a healthy car" % name)
+
+	# The widest it gets: two-digit place in a two-digit field must stop short of the lap.
+	hud._position.place = 24
+	_check(hud._position.place_end() < HudPosition.LAP_X - 4.0, "P24 /24 leaves room for the lap (%.0f of %.0f)" % [hud._position.place_end(), HudPosition.LAP_X])
+
+	# --- standings ---
+	var order: Array = race.director.order()
+	var place := order.find(race.local_index)
+	var rows: Array = hud._tower.rows()
+	_check(rows.size() == 5 and rows.has(place) and rows == range(clampi(place - 2, 0, order.size() - 5), clampi(place - 2, 0, order.size() - 5) + 5), "you and two either side (%s, you %d)" % [rows, place])
+	hud.toggle_tower()
+	_wait(0.5)
+	_check(hud._tower.rows().size() == order.size(), "the key opens the whole field")
+	_layout(Vector2(1600, 900), "full standings")
+	hud.toggle_tower()
+
+	# --- damage ---
+	_damage(DamageModel.Zone.FRONT_WING_L, 0.7)
+	_wait(0.5)
+	_check(_shown("damage") and hud._damage.expanded(), "a hit brings the damage card")
+	_check(hud._damage.headline() == "ÖN KANAT HASARLI", "it names the part (%s)" % hud._damage.headline())
+	_check(not hud._damage.box_call(), "a scrape needs no stop")
+	_layout(Vector2(1600, 900), "light damage")
+	_wait(4.5)
+	_check(_shown("damage") and not hud._damage.expanded(), "then shrinks to an icon")
+	_damage(DamageModel.Zone.FRONT_WING_L, 0.0)
+	_wait(6.0)
+	_check(hud._damage.expanded() and hud._damage.box_call(), "heavy damage stays up and calls you in")
+	_check(hud._damage.headline() == "ÖN KANAT KOPTU", "and says it is gone (%s)" % hud._damage.headline())
+	_layout(Vector2(1600, 900), "heavy damage")
+	_layout(Vector2(1920, 1080), "heavy damage")
+	car.damage.repair()
+	car.damage.changed.emit(0.0)
+	_wait(0.3)
+	_check(_shown("damage") and hud._damage.repaired(), "a repair is confirmed")
+	_wait(3.0)
+	_check(not _shown("damage"), "and the card leaves")
+
+	# --- tyres ---
+	car.tyres.wear = 0.65
+	_wait(0.5)
+	_check(_shown("tyre") and "65" in hud._tyre.headline(), "wear past 60%% brings the tyre card (%s)" % hud._tyre.headline())
+	_wait(5.0)
+	_check(not hud._tyre.expanded(), "which shrinks again")
+	car.damage.zones[DamageModel.Zone.WHEEL_FL] = 0.3
+	car.damage.changed.emit(0.3)
+	_wait(6.0)
+	_check(hud._tyre.expanded() and "PATLAK" in hud._tyre.headline(), "a puncture stays up (%s)" % hud._tyre.headline())
+	car.damage.repair()
+	car.damage.changed.emit(0.0)
+	car.tyres.wear = 0.0
+	car.wetness = 0.6
+	_wait(0.5)
+	_check("YAĞMUR" in hud._tyre.headline(), "slicks in the wet are flagged (%s)" % hud._tyre.headline())
+	car.wetness = 0.0
+	_wait(4.0)
+
+	# --- one message at a time ---
+	race.toggle_box()
+	_wait(0.2)
+	_check(hud.alert_text() == Loc.t("radio_box"), "the engineer answers (%s)" % hud.alert_text())
+	hud.show_banner(Loc.t("final_lap"), 2.0)
+	_wait(0.2)
+	_check(hud.alert_text() == Loc.t("final_lap"), "a bigger message takes its place (%s)" % hud.alert_text())
+	_wait(5.0)
+	_check(hud.alert_text().begins_with(Loc.t("box_banner")), "then the standing order returns (%s)" % hud.alert_text())
+	_layout(Vector2(1600, 900), "box called")
+	race.toggle_box()
+	_wait(12.0)
+
+	# --- modes ---
+	Settings.hud_mode = Settings.Hud.FULL
+	car.tyres.wear = 0.2
+	_wait(0.5)
+	_check(hud._tyre.headline() == "Aşınma %20", "Turkish writes the percent first (%s)" % hud._tyre.headline())
+	_check(_shown("tyre") and _shown("timing"), "the full HUD keeps tyres and lap times up")
+	_layout(Vector2(1600, 900), "full HUD")
+	Settings.hud_mode = Settings.Hud.OFF
+	_wait(0.5)
+	_check(hud.visible_rects().is_empty(), "off means off (%s)" % [hud.visible_rects().keys()])
+	Settings.hud_mode = Settings.Hud.SIMPLE
+	Settings.hud_scale = 1.3
+	_layout(Vector2(1600, 900), "large HUD")
+	Settings.hud_scale = 1.0
+
+	# --- shake ---
+	_wait(1.0)
+	_damage(DamageModel.Zone.SIDEPOD_R, 0.5)
+	hud.refresh(DT)
+	_check(hud.shake_offset().length() > 0.5, "a hard knock shakes the HUD")
+	_wait(1.0)
+	_check(hud.shake_offset() == Vector2.ZERO, "and it settles")
+	Settings.hud_shake = false
+	_damage(DamageModel.Zone.SIDEPOD_L, 0.4)
+	hud.refresh(DT)
+	_check(hud.shake_offset() == Vector2.ZERO, "unless turned off")
+
+	print("HUD TEST: %d failure(s)" % _failures)
+	get_tree().quit(1 if _failures > 0 else 0)

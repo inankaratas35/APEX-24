@@ -172,6 +172,18 @@ func _general_tab(v: VBoxContainer) -> void:
 		Loc.set_language("tr" if i == 0 else "en")
 		Settings.save_settings()
 		_build())))
+	v.add_child(UiKit.row(Loc.t("hud"), UiKit.option([Loc.t("hud_full"), Loc.t("hud_simple"), Loc.t("off")], Settings.hud_mode, func(i: int) -> void:
+		Settings.hud_mode = i
+		Settings.save_settings())))
+	var sizes := [0.8, 0.9, 1.0, 1.15, 1.3]
+	var nearest := 0
+	for i in sizes.size():
+		if absf(sizes[i] - Settings.hud_scale) < absf(sizes[nearest] - Settings.hud_scale):
+			nearest = i
+	v.add_child(UiKit.row(Loc.t("hud_scale"), UiKit.option(sizes.map(func(s: float) -> String: return "%d%%" % int(round(s * 100.0))), nearest, func(i: int) -> void:
+		Settings.hud_scale = sizes[i]
+		Settings.save_settings())))
+	_switch(v, "hud_shake", Settings.hud_shake, func(on: bool) -> void: Settings.hud_shake = on)
 
 func _switch(v: VBoxContainer, key: String, value: bool, setter: Callable) -> void:
 	v.add_child(UiKit.row(Loc.t(key), UiKit.toggle(value, func(on: bool) -> void:

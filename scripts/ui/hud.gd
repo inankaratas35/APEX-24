@@ -1,123 +1,78 @@
 extends CanvasLayer
-## Broadcast-style heads-up display.
+## Race heads-up display.  Position, lap, speed, gear, rev lights and the map are always up;
+## damage, tyres, strategy, sector times and the corner arrow come when there is something to
+## say, and only one big message shows at a time.
+
+const EDGE := 20.0
+const SHAKE_TIME := 0.35
+const URGENT := 100              # finish, retirement, wrong way, lap calls
+const WELCOME := 40              # the track's name at the start gives way to anything else
 
 var race: Node
-var _pos: Label
-var _lap: Label
-var _times: Label
-var _speed: Label
-var _gear: Label
-var _leds: Array[ColorRect] = []
-var _ers: ProgressBar
-var _drs: Label
-var _box_hint: Label
-var _tower: PanelContainer
-var _tower_rows: Array[Label] = []
-var _codes: Array[String] = []       # per car, fixed for the race
-var _colours: Array[Color] = []
-var _map: Minimap
+var _root: Control
+var _position: HudPosition
+var _tower: Standings
+var _speed: SpeedCluster
 var _damage: DamageWidget
 var _tyre: TyreWidget
 var _pit: PitPanel
+var _alert: HudAlert
+var _timing: HudTiming
+var _sector: HudTiming
+var _map: Minimap
 var _turn: TurnIndicator
 var _lights: HBoxContainer
 var _lamps: Array[Panel] = []
-var _banner: Label
+var _banner := ""
 var _banner_time := 0.0
-var _tower_clock := 0.0
+var _banner_priority := URGENT
+var _screen := Vector2.ZERO        # set by fit(); the viewport otherwise
+var _sector_times: Array = []
+var _sector_line: Array = []
+var _sector_time := 0.0
+var _shake := 0.0
+var _jolt := Vector2.ZERO
+var _speed_before := 0.0
+var _clock := 0.0
 
 func setup(race_node: Node) -> void:
 	race = race_node
 	layer = 2
-	_codes.clear()
-	_colours.clear()
-	for car: FormulaCarController in race.cars:
-		_codes.append(GameState.code_of(car.driver_index))
-		_colours.append(GameState.colour_of(car.driver_index).lerp(Color.WHITE, 0.55))
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
+	var me: FormulaCarController = race.local_car()
+	var accent := UiKit.accent(GameState.colour_of(me.driver_index))
+	_root = Control.new()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
 
-	var left := UiKit.panel(16)
-	var lv := UiKit.vbox(0)
-	left.add_child(lv)
-	_pos = UiKit.label("P1", 72)
-	_lap = UiKit.label("", 28)
-	_times = UiKit.label("", 16, UiKit.DIM)
-	for l in [_pos, _lap, _times]:
-		lv.add_child(l)
-	left.custom_minimum_size.x = 210
-	root.add_child(left)
-	UiKit.place(left, Control.PRESET_BOTTOM_LEFT, 22)
-
-	var right := UiKit.panel(16)
-	var rv := UiKit.vbox(5)
-	right.add_child(rv)
-	var leds := UiKit.hbox(3)
-	for i in 15:
-		var led := ColorRect.new()
-		led.custom_minimum_size = Vector2(17, 10)
-		leds.add_child(led)
-		_leds.append(led)
-	rv.add_child(leds)
-	var row := UiKit.hbox(16)
-	_speed = UiKit.label("0", 68)
-	_speed.custom_minimum_size.x = 150
-	_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(_speed)
-	row.add_child(UiKit.label("km/h", 16, UiKit.DIM))
-	_gear = UiKit.label("1", 68, Color(1.0, 0.82, 0.1))
-	row.add_child(_gear)
-	rv.add_child(row)
-	_ers = ProgressBar.new()
-	_ers.max_value = 1.0
-	_ers.show_percentage = false
-	_ers.custom_minimum_size = Vector2(296, 12)
-	_ers.add_theme_stylebox_override("fill", UiKit.box(Color(0.1, 0.85, 1.0), 2, 0))
-	rv.add_child(UiKit.label("ERS", 13, UiKit.DIM))
-	rv.add_child(_ers)
-	_drs = UiKit.label("DRS", 22, UiKit.DIM)
-	rv.add_child(_drs)
-	_tyre = TyreWidget.new()
-	_tyre.setup(race.local_car())
-	rv.add_child(_tyre)
-	_box_hint = UiKit.label("", 14, Color(1.0, 0.82, 0.1))
-	rv.add_child(_box_hint)
-	root.add_child(right)
-	UiKit.place(right, Control.PRESET_BOTTOM_RIGHT, 22)
-
-	_tower = UiKit.panel(8)
-	var tv := UiKit.vbox(0)
-	_tower.add_child(tv)
-	for i in race.cars.size():
-		var l := UiKit.label("", 13)
-		l.custom_minimum_size.x = 150
-		tv.add_child(l)
-		_tower_rows.append(l)
-	root.add_child(_tower)
-	UiKit.place(_tower, Control.PRESET_TOP_LEFT, 14)
-
+	_position = HudPosition.new()
+	_position.setup()
+	_tower = Standings.new()
+	_tower.setup(race.cars, race.local_index)
+	_speed = SpeedCluster.new()
+	_speed.setup(me)
 	_damage = DamageWidget.new()
-	_damage.setup(race.local_car())
-	root.add_child(_damage)
-	UiKit.place(_damage, Control.PRESET_CENTER_RIGHT, 18)
-	_damage.visible = race.damage_mode != DamageModel.Mode.OFF
-
+	_damage.setup(me)
+	_tyre = TyreWidget.new()
+	_tyre.setup(me)
 	_pit = PitPanel.new()
 	_pit.setup(race)
-	root.add_child(_pit)
-	UiKit.place(_pit, Control.PRESET_CENTER_BOTTOM, 22)
+	_alert = HudAlert.new()
+	_alert.setup()
+	_timing = HudTiming.new()
+	_timing.setup()
+	_sector = HudTiming.new()
+	_sector.setup()
+	for card: HudCard in [_position, _tower, _speed, _damage, _tyre, _pit, _alert, _timing, _sector]:
+		card.accent = accent
+		_root.add_child(card)
 
 	_turn = TurnIndicator.new()
 	_turn.setup(race)
-	root.add_child(_turn)
-	UiKit.place(_turn, Control.PRESET_CENTER_TOP, 24)
-
+	_root.add_child(_turn)
 	_map = Minimap.new()
 	_map.setup(race.track, race.cars, race.local_index)
-	root.add_child(_map)
-	UiKit.place(_map, Control.PRESET_TOP_RIGHT, 14)
+	_map.accent = accent
+	_root.add_child(_map)
 
 	_lights = UiKit.hbox(14)
 	for i in 5:
@@ -125,18 +80,12 @@ func setup(race_node: Node) -> void:
 		lamp.custom_minimum_size = Vector2(58, 58)
 		_lights.add_child(lamp)
 		_lamps.append(lamp)
-	root.add_child(_lights)
-	UiKit.place(_lights, Control.PRESET_CENTER_TOP, 90)
+	_root.add_child(_lights)
 	set_lights(0)
 	_lights.visible = false
 
-	_banner = UiKit.label("", 54)
-	_banner.add_theme_color_override("font_outline_color", Color.BLACK)
-	_banner.add_theme_constant_override("outline_size", 12)
-	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(_banner)
-	UiKit.place(_banner, Control.PRESET_CENTER_TOP, 190)
-	show_banner(String(race.track.data["name"]), 4.0)
+	me.damage.changed.connect(_on_damage)
+	show_banner(String(race.track.data["name"]), 4.0, WELCOME)
 	race.director.lap_completed.connect(_on_lap)
 
 ## Short name of the gamepad button bound to an action.
@@ -166,11 +115,45 @@ func lights_out() -> void:
 	_lights.visible = false
 
 func toggle_tower() -> void:
-	_tower.visible = not _tower.visible
+	_tower.full = not _tower.full
 
-func show_banner(text: String, seconds: float) -> void:
-	_banner.text = text
+func show_banner(text: String, seconds: float, priority: int = URGENT) -> void:
+	_banner = text
+	_banner_priority = priority
 	_banner_time = seconds
+
+## The big message on screen right now.
+func alert_text() -> String:
+	return _alert.current()
+
+## Lays the HUD out for a screen of this many logical pixels.
+func fit(screen: Vector2) -> void:
+	_screen = screen
+
+func shake_offset() -> Vector2:
+	return _jolt
+
+## Screen rectangles of the parts that are up (countdown lights apart).
+func visible_rects() -> Dictionary:
+	var parts := {"position": _position, "tower": _tower, "speed": _speed, "damage": _damage, "tyre": _tyre,
+		"pit": _pit, "alert": _alert, "timing": _timing, "sector": _sector}
+	var out := {}
+	for name: String in parts:
+		var card: HudCard = parts[name]
+		if card.wanted:
+			var height: float = card.size.y
+			if card == _alert:
+				height = 40.0 if not _alert.current().contains("\n") else 60.0
+			out[name] = Rect2(card.home * _root.scale.x, Vector2(card.size.x, height) * _root.scale.x)
+	for entry in [["map", _map], ["turn", _turn]]:
+		var control: Control = entry[1]
+		if control.visible:
+			out[entry[0]] = Rect2(control.position * _root.scale.x, control.size * _root.scale.x)
+	return out
+
+func _on_damage(lost: float) -> void:
+	if lost >= 0.15:
+		_shake = SHAKE_TIME
 
 func _on_lap(i: int, lap_time: float) -> void:
 	if i != race.local_index:
@@ -181,50 +164,107 @@ func _on_lap(i: int, lap_time: float) -> void:
 	elif left > 1:
 		show_banner(RaceDirector.format_time(lap_time), 2.5)
 
+## Everything has its place in HUD units; the HUD size setting scales the lot.
+func _place(screen: Vector2) -> void:
+	_root.scale = Vector2.ONE * Settings.hud_scale
+	_root.size = screen / Settings.hud_scale
+	var w := _root.size.x
+	var h := _root.size.y
+	_position.home = Vector2(EDGE, 16)
+	_tower.home = Vector2(EDGE, 104)
+	var under := 104.0 + _tower.size.y + 8.0
+	_timing.home = Vector2(EDGE, under)
+	_sector.home = Vector2(EDGE, under + (_timing.size.y + 6.0 if _timing.wanted else 0.0))
+	_map.position = Vector2(w - _map.size.x - EDGE, 12)
+	_turn.position = Vector2((w - _turn.size.x) * 0.5, 12)
+	_damage.home = Vector2(w - _damage.size.x - EDGE, 204)
+	_tyre.home = Vector2(w - _tyre.size.x - EDGE, 444)
+	_speed.home = Vector2((w - _speed.size.x) * 0.5, h - _speed.size.y - 6.0)
+	_pit.home = Vector2(w - _pit.size.x - EDGE, h - _pit.size.y - EDGE)
+	_lights.position = Vector2((w - 346.0) * 0.5, 100)
+	_alert.home = Vector2((w - _alert.size.x) * 0.5, 172.0 if _lights.visible else 102.0)
+
+## The most important of the things there are to say.
+func _message() -> Array:
+	var messages: Array = _pit.alerts()
+	if _banner_time > 0.0 and _banner != "":
+		messages.append([_banner_priority, _banner, Color.WHITE])
+	var best: Array = [0, "", Color.WHITE]
+	for message: Array in messages:
+		if message[0] > best[0]:
+			best = message
+	return best
+
 func refresh(delta: float) -> void:
+	_clock += delta
 	var director: RaceDirector = race.director
 	var me: FormulaCarController = race.local_car()
+	var mode: int = Settings.hud_mode
+	var full := mode == Settings.Hud.FULL
 	var order: Array = director.order()
-	var place := order.find(race.local_index) + 1
 	var d: Dictionary = director.info[race.local_index]
-	_pos.text = "P%d" % place
-	_lap.text = "%s %d/%d" % [Loc.t("lap"), director.current_lap(race.local_index), director.total_laps]
-	var current := maxf(director.race_time - float(d["lap_start"]), 0.0)
-	_times.text = "%s\n%s: %s\nS1 %.1f  S2 %.1f  S3 %.1f" % [RaceDirector.format_time(current), Loc.t("best_lap"), RaceDirector.format_time(d["best"]), d["sectors"][0], d["sectors"][1], d["sectors"][2]]
-	_speed.text = str(int(round(me.speed_kmh())))
-	_gear.text = "R" if me.vx < -0.5 else str(me.gear)
-	var lit := int(clampf((me.rpm - 10200.0) / 4600.0, 0.0, 1.0) * 15.0)
-	for i in 15:
-		var on := Color(0.1, 1.0, 0.3) if i < 5 else (Color(1.0, 0.1, 0.1) if i < 10 else Color(0.35, 0.35, 1.0))
-		_leds[i].color = on if i < lit else Color(0.12, 0.13, 0.16)
-	var pad: bool = race.driver_input.using_pad
-	_box_hint.text = "[%s] BOX BOX   [%s] %s" % [pad_key("pit_request") if pad else "B", pad_key("pit_menu") if pad else "P", Loc.t("pit_title")]
-	_damage.refresh(delta)
-	_pit.refresh(delta)
-	_turn.refresh()
-	_tyre.queue_redraw()
-	_ers.value = me.ers
-	var available: bool = race.track.in_drs_zone(me.s)
-	_drs.text = "DRS ●" if me.drs_open else (Loc.t("drs_ready") if available else "DRS")
-	_drs.add_theme_color_override("font_color", Color(0.1, 1.0, 0.4) if me.drs_open else (Color(1.0, 0.85, 0.2) if available else UiKit.DIM))
-
-	_tower_clock -= delta
-	if _tower_clock <= 0.0:
-		_tower_clock = 0.25
-		var leader: int = order[0]
-		for rank in order.size():
-			var i: int = order[rank]
-			var car: FormulaCarController = race.cars[i]
-			var gap := ""
-			if rank > 0:
-				gap = "+%.1f" % (maxf(director.progress(leader) - director.progress(i), 0.0) / maxf(race.cars[leader].speed(), 40.0))
-			_tower_rows[rank].text = "%2d  %s  %s" % [rank + 1, _codes[i], gap]
-			_tower_rows[rank].add_theme_color_override("font_color", Color(1.0, 0.85, 0.2) if i == race.local_index else _colours[i])
-	_map.queue_redraw()
 
 	if _banner_time > 0.0:
 		_banner_time -= delta
-		if _banner_time <= 0.0:
-			_banner.text = ""
 	elif director.state == "racing" and me.vx > 5.0 and me.forward().dot(race.track.tangent[me.idx]) < -0.3:
 		show_banner(Loc.t("wrong_way"), 0.5)
+
+	_position.wanted = true
+	_position.refresh(delta, order.find(race.local_index) + 1, order.size(), director.current_lap(race.local_index), director.total_laps)
+	_tower.wanted = true
+	_tower.refresh(delta, director, race.cars)
+	_speed.wanted = true
+	_speed.refresh(delta, race.track.in_drs_zone(me.s))
+	_damage.refresh(delta)
+	_tyre.refresh(delta, full)
+	_pit.refresh(delta)
+	var message := _message()
+	_alert.refresh(delta, message[1], message[2])
+	_turn.refresh()
+	_map.everyone = full
+	_map.queue_redraw()
+
+	# A sector time flashes up as it is set.
+	var sectors: Array = d["sectors"]
+	if _sector_times.size() == sectors.size():
+		for k in sectors.size():
+			if sectors[k] > 0.0 and not is_equal_approx(sectors[k], _sector_times[k]):
+				_sector_line = [["S%d" % (k + 1), "%.1f" % sectors[k]]]
+				_sector_time = 3.0
+	_sector_times = sectors.duplicate()
+	_sector_time = maxf(_sector_time - delta, 0.0)
+	var timing: Array = []
+	if full and not _tower.full:
+		timing = [["", RaceDirector.format_time(maxf(director.race_time - float(d["lap_start"]), 0.0))],
+			[Loc.t("best_lap"), RaceDirector.format_time(d["best"])]]
+		for k in sectors.size():
+			timing.append(["S%d" % (k + 1), "%.1f" % sectors[k]])
+		var pad: bool = race.driver_input.using_pad
+		timing.append(["[%s]" % (pad_key("pit_menu") if pad else "P"), Loc.t("pit_title")])
+	_timing.refresh(delta, timing)
+	_sector.refresh(delta, _sector_line if _sector_time > 0.0 and not _tower.full else [])
+
+	# Off means off: only the start lights are left.
+	_root.modulate.a = 1.0
+	if mode == Settings.Hud.OFF:
+		for card: HudCard in [_position, _tower, _speed, _damage, _tyre, _pit, _alert, _timing, _sector]:
+			card.wanted = false
+			card.visible = false
+		_turn.visible = false
+		_map.visible = false
+	else:
+		_map.visible = true
+
+	_place(_screen if _screen != Vector2.ZERO else get_viewport().get_visible_rect().size)
+	for card: HudCard in [_position, _tower, _speed, _damage, _tyre, _pit, _alert, _timing, _sector]:
+		card.animate(0.0)
+
+	# A hard knock jolts the whole display.
+	if _speed_before - me.speed() > 8.0:
+		_shake = SHAKE_TIME
+	_speed_before = me.speed()
+	_shake = maxf(_shake - delta, 0.0)
+	_jolt = Vector2.ZERO
+	if Settings.hud_shake and _shake > 0.0:
+		_jolt = Vector2(sin(_clock * 91.0), cos(_clock * 67.0)) * 11.0 * (_shake / SHAKE_TIME)
+	_root.position = _jolt

@@ -53,7 +53,7 @@ func _box_button() -> void:
 			race._unhandled_input(event)
 			race._process(DT)
 			_check(car.pit_request == on and race.guide.route_active == on, "%s: BOX BOX did not turn %s" % [event.as_text(), "on" if on else "off"])
-			_check(race.hud._pit._call_text.text == Loc.t("radio_box" if on else "radio_stay_out"), "%s: wrong radio call" % event.as_text())
+			_check(race.hud.alert_text() == Loc.t("radio_box" if on else "radio_stay_out"), "%s: wrong radio call (%s)" % [event.as_text(), race.hud.alert_text()])
 	race.free()
 
 ## The pre-race choices: starting tyre, and ghost mode on or off.  Nothing is saved.

@@ -3,6 +3,8 @@ extends Node
 
 signal graphics_changed
 
+enum Hud { FULL, SIMPLE, OFF }
+
 const PATH := "user://settings.cfg"
 const PRESET_NAMES: Array[String] = ["potato", "low", "medium", "high", "ultra"]
 const POTATO := 0
@@ -36,6 +38,9 @@ var fullscreen := false
 var last_address := ""
 var driver_index := 0
 var camera_mode := 1             # index into CameraRig.MODES, the player's last choice
+var hud_mode: int = Hud.SIMPLE
+var hud_scale := 1.0              # 0.8 .. 1.3
+var hud_shake := true             # the HUD jolts with a hard knock
 var save_path := PATH            # tests point this somewhere harmless
 var custom_car: Dictionary = CarCustom.defaults()     # user://custom_car.cfg
 # Driving assists.
@@ -73,6 +78,9 @@ func use_default_assists() -> void:
 	turn_icon = true
 	start_tyre = -1
 	camera_mode = 1
+	hud_mode = Hud.SIMPLE
+	hud_scale = 1.0
+	hud_shake = true
 	custom_car = CarCustom.defaults()
 
 func apply_audio() -> void:
@@ -114,6 +122,9 @@ func load_settings() -> void:
 	start_tyre = clampi(int(c.get_value("game", "start_tyre", start_tyre)), -1, 4)
 	driver_index = clampi(int(c.get_value("game", "driver", driver_index)), 0, 23)
 	camera_mode = clampi(int(c.get_value("game", "camera", camera_mode)), 0, CameraRig.MODES.size() - 1)
+	hud_mode = clampi(int(c.get_value("hud", "mode", hud_mode)), 0, Hud.size() - 1)
+	hud_scale = clampf(float(c.get_value("hud", "scale", hud_scale)), 0.8, 1.3)
+	hud_shake = bool(c.get_value("hud", "shake", hud_shake))
 	var lang := String(c.get_value("game", "lang", "tr"))
 	(func() -> void:
 		Loc.set_language(lang)
@@ -148,6 +159,9 @@ func save_settings() -> void:
 	c.set_value("assists", "turn_icon", turn_icon)
 	c.set_value("game", "start_tyre", start_tyre)
 	c.set_value("game", "camera", camera_mode)
+	c.set_value("hud", "mode", hud_mode)
+	c.set_value("hud", "scale", hud_scale)
+	c.set_value("hud", "shake", hud_shake)
 	c.save(save_path)
 
 func set_preset(index: int) -> void:

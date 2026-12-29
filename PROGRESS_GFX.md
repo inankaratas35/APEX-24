@@ -4,13 +4,13 @@ Branch: `gfx/broadcast-look` (main'e birleştirilmeyecek; kullanıcı yapacak). 
 Her adım: önce/sonra ekran görüntüsü (aynı açı), ilgili testler, ayrı commit. Bozulursa geri al + rapora yaz.
 ADIM 1 dışında sürüş fiziği ve çok oyunculu mantığı değişmez. Rapor (MORNING_REPORT_GFX.md) en sonda.
 Referans yalnızca hava (LibreCorsa T-cam): kod/model/doku/logo kopyalanmaz. Yeni program: yalnızca Blender.
-Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.exe).
+Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_win64_console.exe (SHA-512 doğrulandı).
 
 - [x] 0. Blender 5.2.6 LTS: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe (SHA-256 doğrulandı, .glb Godot'ta açıldı)
 - [x] 1. Gerçekçi kazalar
 - [x] 2. Kamera (T-cam varsayılan)
 - [x] 3. Araç modeli
-- [ ] 4. HUD
+- [x] 4. HUD
 - [ ] 5. Işık, gökyüzü, renk
 - [ ] 6. Asfalt ve zemin
 - [ ] 7. Ağaçlar ve pist kenarı
@@ -46,3 +46,11 @@ Taşınabilir Godot: oturum scratchpad'i (godot/Godot_v4.3-stable_win64_console.
 - Parça adları, kopma noktaları, desen/renk/numara seçenekleri aynı.
 - 24 araç, yoğun yağmur, 1600x900 (RTX 3070 Laptop): Orta 183 FPS, Yüksek 149 FPS.
 - Kontrol: garajda 8 açı, 4 tur; eski/yeni yan yana; 9'lu desen sayfası; yarışta T-cam ve grid.
+
+### ADIM 4 notları
+- HUD parçalara ayrıldı: `hud.gd` yerleşim ve öncelik, `hud_card.gd` (0,2 sn kayarak gelme), `hud_position.gd`,
+  `standings.gd`, `speed_cluster.gd`, `hud_alert.gd`, `hud_timing.gd`; hasar, lastik ve pit kartları yeniden yazıldı.
+- Yazı tipi indirilmedi: motorun tipi kalınlaştırılıp eğildi, rakamlar sabit genişlikli (`UiKit.font()`).
+- Vurgu rengi oyuncunun araç rengi. Ayarlar > Genel: Tam / Sade (varsayılan) / Kapalı, boyut %80-130, sarsılma.
+- "Kapalı" modda yalnızca start ışıkları kalır.
+- Test: `tools/hud_test.tscn`. Ekran görüntüsü: `tools/screenshot.tscn -- <klasör> hud 0 sunny 3` (HUD_SIZE=1920x1080).
