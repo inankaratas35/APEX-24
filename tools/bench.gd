@@ -1,6 +1,7 @@
 extends Node
 ## Real frame-rate benchmark: a 24-car heavy-rain race rendered at 1600x900 on every preset.
 ##   godot --path . res://tools/bench.tscn [-- <preset,preset> <track> <weather> <out.csv>]
+## BENCH_DEBRIS=1 first tears a piece off 18 cars, filling the debris pool for the whole sample.
 
 const WARMUP := 4.0
 const SAMPLE := 14.0
@@ -49,6 +50,9 @@ func _run() -> void:
 		# Skip the start so the field is moving, spraying and spread as in a real race.
 		for i in 60 * 12:
 			race.sim_step(1.0 / 60.0)
+		if OS.get_environment("BENCH_DEBRIS") == "1":
+			for i in TrackDebrisManager.MAX:
+				race.track_debris.spawn(i % DamageModel.COUNT, race.cars[i])
 		await _frames(WARMUP)
 		var frames := await _frames(SAMPLE)
 		var total := 0.0
@@ -66,6 +70,9 @@ func _run() -> void:
 			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 			Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0]
 		print(line)
+		if OS.get_environment("BENCH_DEBRIS") == "1":
+			line += "   debris %d" % race.track_debris.active_count()
+			print("          debris still active: ", race.track_debris.active_count())
 		lines.append(line)
 		race.free()
 		await get_tree().process_frame

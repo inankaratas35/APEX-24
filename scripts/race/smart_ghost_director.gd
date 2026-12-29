@@ -96,11 +96,29 @@ func update(cars: Array, dt: float, racing: bool, race_time: float) -> void:
 ## A car closing far too fast, too late to stop and not trying to, passes through instead.
 ## Only that car turns ghost: the one it was about to hit stays solid for everybody else.
 func _catch_rammers(cars: Array) -> void:
-	for rear: FormulaCarController in cars:
-		if rear.ghost or rear.pit_state != PitSystem.State.NONE or rear.speed() < RAM_CLOSING:
+	# Nearly every pair of the field is nowhere near a hit: those are thrown out on plain
+	# vectors, so the full prediction runs for a handful at most.
+	var count := cars.size()
+	var positions := PackedVector3Array()
+	var velocities := PackedVector3Array()
+	positions.resize(count)
+	velocities.resize(count)
+	for i in count:
+		var car: FormulaCarController = cars[i]
+		positions[i] = car.position
+		velocities[i] = car.velocity()
+	var slow := RAM_CLOSING * RAM_CLOSING
+	for i in count:
+		if velocities[i].length_squared() < slow:
 			continue
-		for front: FormulaCarController in cars:
-			if front == rear or front.ghost or front.pit_state != PitSystem.State.NONE:
+		var rear: FormulaCarController = cars[i]
+		if rear.ghost or rear.pit_state != PitSystem.State.NONE:
+			continue
+		for k in count:
+			if positions[i].distance_squared_to(positions[k]) > 70.0 * 70.0 or velocities[i].distance_squared_to(velocities[k]) < slow:
+				continue
+			var front: FormulaCarController = cars[k]
+			if k == i or front.ghost or front.pit_state != PitSystem.State.NONE:
 				continue
 			var ttc := time_to_hit(rear, front)
 			if ttc < 0.0 or ttc >= RAM_TTC:

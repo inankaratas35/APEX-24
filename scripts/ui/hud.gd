@@ -13,6 +13,8 @@ var _drs: Label
 var _box_hint: Label
 var _tower: PanelContainer
 var _tower_rows: Array[Label] = []
+var _codes: Array[String] = []       # per car, fixed for the race
+var _colours: Array[Color] = []
 var _map: Minimap
 var _damage: DamageWidget
 var _tyre: TyreWidget
@@ -27,6 +29,11 @@ var _tower_clock := 0.0
 func setup(race_node: Node) -> void:
 	race = race_node
 	layer = 2
+	_codes.clear()
+	_colours.clear()
+	for car: FormulaCarController in race.cars:
+		_codes.append(GameState.code_of(car.driver_index))
+		_colours.append(GameState.colour_of(car.driver_index).lerp(Color.WHITE, 0.55))
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -211,8 +218,8 @@ func refresh(delta: float) -> void:
 			var gap := ""
 			if rank > 0:
 				gap = "+%.1f" % (maxf(director.progress(leader) - director.progress(i), 0.0) / maxf(race.cars[leader].speed(), 40.0))
-			_tower_rows[rank].text = "%2d  %s  %s" % [rank + 1, GameState.code_of(car.driver_index), gap]
-			_tower_rows[rank].add_theme_color_override("font_color", Color(1.0, 0.85, 0.2) if i == race.local_index else GameState.colour_of(car.driver_index).lerp(Color.WHITE, 0.55))
+			_tower_rows[rank].text = "%2d  %s  %s" % [rank + 1, _codes[i], gap]
+			_tower_rows[rank].add_theme_color_override("font_color", Color(1.0, 0.85, 0.2) if i == race.local_index else _colours[i])
 	_map.queue_redraw()
 
 	if _banner_time > 0.0:

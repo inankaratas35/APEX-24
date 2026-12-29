@@ -2,7 +2,7 @@ extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
-##       corner | pitentry | crew | debris | custom
+##       corner | pitentry | crew | debris | custom | troll
 
 var out_dir := "user://"
 var shot := "race"
@@ -90,7 +90,7 @@ func _run(track: int, weather: String) -> void:
 		return
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris"]
+	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -256,6 +256,37 @@ func _staged(race: Node, tag: String) -> void:
 		race.rig.camera.look_at(crew.helper.global_position + Vector3.UP * 0.6)
 		await _frames(3)
 		await _capture(tag + "_helper")
+	elif shot == "troll":
+		# A 200 km/h rammer with no brakes: the game, not this script, must ghost it.
+		_clear_road(race)
+		race.director.race_time = 60.0
+		var s := 140.0
+		var slow: FormulaCarController = race.cars[(race.local_index + 1) % race.cars.size()]
+		var lane := t.line[t.index_at(s)]
+		slow.idx = t.index_at(s)
+		slow.s = s
+		slow.place(t.point_at(s, lane), t.yaw_at(s))
+		slow.ghost = false
+		slow.vx = 8.0
+		_drive_to(race, s - 40.0, 62.0)
+		car.ghost = false
+		car.brake = 0.0
+		for i in 60:
+			race.ghosts.update(race.cars, 1.0 / 60.0, true, 60.0)
+			if car.ghost:
+				break
+			car.step(1.0 / 60.0)
+		print("rammer ghosted by the director: ", car.ghost, ", car ahead still solid: ", not slow.ghost, ", gap ", snappedf(car.position.distance_to(slow.position), 0.1))
+		car.visual.set_ghost(car.ghost)
+		_look(race, car, Vector3(-4.5, 2.4, 6.0), 0.3)
+		race.rig.camera.look_at(car.position.lerp(slow.position, 0.4) + Vector3.UP * 0.3)
+		race.set_process(true)
+		await _frames(2)
+		race.set_process(false)
+		_look(race, car, Vector3(-4.5, 2.4, 6.0), 0.3)
+		race.rig.camera.look_at(car.position.lerp(slow.position, 0.4) + Vector3.UP * 0.3)
+		await _frames(3)
+		await _capture(tag + "_rammer")
 	elif shot == "debris":
 		_clear_road(race)
 		var s := 120.0

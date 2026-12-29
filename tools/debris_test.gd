@@ -169,6 +169,15 @@ func _run() -> void:
 	var host_at := debris.position_of(event["slot"])
 	_check(client.position_of(event["slot"]).distance_to(host_at) < 1.0, "client follows the host's piece (%.2f m apart)" % client.position_of(event["slot"]).distance_to(host_at))
 	client.free()
+
+	# A distant car's parts are out of the tree: what it sheds must still have a skin.
+	if a.visual != null:
+		debris.clear()
+		a.visual.set_detailed(false)
+		var shed := debris.spawn(DamageModel.Zone.FRONT_WING_L, a)
+		var skin := debris.slots[shed["slot"]]["skin"] as Node3D
+		var live := skin.get_children().filter(func(n: Node) -> bool: return not n.is_queued_for_deletion())
+		_check(a.visual.detailed() and live.size() >= 2, "a part torn off a distant car is drawn (%d meshes)" % live.size())
 	for i in int(TrackDebrisManager.LIFE / 0.5) + 2:
 		debris.step(0.5, race.cars)
 	_check(debris.active_count() == 0, "marshals clear it after %d s" % TrackDebrisManager.LIFE)

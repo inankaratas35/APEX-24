@@ -9,6 +9,7 @@ const TYRE := preload("res://shaders/tire_rubber.gdshader")
 const LED := preload("res://shaders/rain_led.gdshader")
 
 static var _shared: Dictionary = {}
+enum { ALWAYS, SPLIT, WHOLE }
 
 var driver_index := 0
 var design: Dictionary = {}          # a player's CarCustom design, or the team's paint
@@ -30,7 +31,15 @@ var _led_material: ShaderMaterial
 var _flap_angle := 0.0
 var _spin := 0.0
 var _helm: Node3D
-var _leds: Array[MeshInstance3D] = []
+var _leds: MeshInstance3D
+var _lit := -1
+var _wheel_parts: Array[GeometryInstance3D] = []
+var _discs: Array[MeshInstance3D] = []
+var _detail: Array[GeometryInstance3D] = []      # everything the merged far car replaces
+var _homes: Array[Node] = []                     # where each of those belongs
+var _kind: PackedByteArray = PackedByteArray()   # ALWAYS, SPLIT or WHOLE
+var _intact := true                              # undamaged: the body is two meshes
+var _detailed := true
 var _disc_material: StandardMaterial3D
 var brake_heat := 0.0            # 0 .. 1, drives the glow of the discs
 var _flames: Array[MeshInstance3D] = []
@@ -65,14 +74,6 @@ static func _materials() -> Dictionary:
 		var dark := StandardMaterial3D.new()
 		dark.albedo_color = Color(0.025, 0.026, 0.03)
 		dark.roughness = 0.55
-		var led_off := StandardMaterial3D.new()
-		led_off.albedo_color = Color(0.05, 0.05, 0.06)
-		var lit: Array = []
-		for color in [Color(0.1, 1.0, 0.3), Color(1.0, 0.1, 0.1), Color(0.3, 0.4, 1.0)]:
-			var m := StandardMaterial3D.new()
-			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			m.albedo_color = color
-			lit.append(m)
 		var flame := StandardMaterial3D.new()
 		flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		flame.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -82,7 +83,7 @@ static func _materials() -> Dictionary:
 		flame.albedo_texture = TextureFactory.soft_dot()
 		flame.albedo_color = Color(1.0, 0.55, 0.12, 0.95)
 		_shared = {"carbon": carbon, "tyre": tyre, "rim": rim, "suit": suit, "visor": visor, "blob": blob, "dark": dark,
-			"led_off": led_off, "led_lit": lit, "flame": flame}
+			"flame": flame, "rev_lights": _rev_lights()}
 	return _shared
 
 func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstance3D:
@@ -95,6 +96,9 @@ func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstanc
 func setup(index: int, custom: Dictionary = {}) -> void:
 	driver_index = index
 	design = CarCustom.sanitize(custom)
+	_free_loose_parts()
+	_detail.clear()
+	_homes.clear()
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
@@ -126,9 +130,11 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		halo_material = _gloss(design["accent"], 0.4, 0.2)
 
 	_paint = paint
-	_part(meshes["halo"], halo_material)
-	_part(meshes["paint"], paint)
-	_part(meshes["carbon"], shared["carbon"])
+	var official: bool = not design["custom"]
+	var split: Array[GeometryInstance3D] = [_part(meshes["paint"], paint), _part(meshes["carbon"], shared["carbon"])]
+	var halo := _part(meshes["halo"], halo_material)
+	if official:
+		split.append(halo)        # carbon like the rest, so it is part of the one mesh
 	_part(meshes["suit"], shared["suit"])
 
 	parts = DestructibleCarSystem.new(self)
@@ -155,7 +161,7 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		var hinge := _breakable(spec[0])
 		_holders[zone] = hinge.get_child(0)
 		for k in range(1, spec.size()):
-			_part(meshes[spec[k][0]], spec[k][1], _holders[zone])
+			split.append(_part(meshes[spec[k][0]], spec[k][1], _holders[zone]))
 		parts.add(zone, hinge)
 
 	_flap = Node3D.new()
@@ -199,25 +205,112 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_blob = blob
 
+	var body := CarMeshBuilder.whole()
+	var whole: Array[GeometryInstance3D] = [_part(body["paint"], paint), _part(body["carbon_halo" if official else "carbon"], shared["carbon"])]
+
 	_far = MeshInstance3D.new()
 	_far.mesh = CarMeshBuilder.far_mesh()
 	_far.set_surface_override_material(0, paint)
 	_far.set_surface_override_material(1, shared["dark"])
 	add_child(_far)
+	_detailed = true
+	_intact = true
+	_kind = PackedByteArray()
+	for node in find_children("*", "GeometryInstance3D", true, false):
+		if node != _far and node != _blob:
+			_detail.append(node)
+			_homes.append(node.get_parent())
+			_kind.append(SPLIT if split.has(node) else (WHOLE if whole.has(node) else ALWAYS))
 	if not Settings.graphics_changed.is_connected(apply_lod):
 		Settings.graphics_changed.connect(apply_lod)
 	apply_lod()
+	_arrange()
 
 ## Beyond the preset's distance the car is drawn as two merged surfaces instead of ~30 parts.
 func apply_lod() -> void:
 	var distance := float(Settings.gfx["lod"])
-	for node in find_children("*", "GeometryInstance3D", true, false):
+	for node in _geometry():
 		var part := node as GeometryInstance3D
 		if part == _far:
 			part.visibility_range_begin = distance
 		elif part != _blob:
 			part.visibility_range_end = minf(distance, 70.0) if part is Label3D else distance
+	# The wheel in the driver's hands is only ever seen from close by.
+	for part in _wheel_parts:
+		part.visibility_range_end = minf(distance, 14.0)
 	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if int(Settings.gfx["shadows"]) >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Parts past the preset's distance are not drawn anyway, but left in the tree every one
+## of them is still moved each frame: a hundred per car.  So they are taken out of it.
+func set_detailed(on: bool) -> void:
+	if on == _detailed:
+		return
+	_detailed = on
+	_arrange()
+
+func detailed() -> bool:
+	return _detailed
+
+## Damage shows on separate parts; a sound car wears one body.
+func set_intact(on: bool) -> void:
+	if on == _intact:
+		return
+	_intact = on
+	_arrange()
+
+## Every zone as its own mesh, for building the piece that is about to lie on the road.
+func expose_parts() -> void:
+	_detailed = true
+	_intact = false
+	_arrange()
+
+func _arrange() -> void:
+	for i in _detail.size():
+		var part := _detail[i]
+		var wanted := _detailed and (_kind[i] == ALWAYS or (_kind[i] == WHOLE) == _intact)
+		if wanted and part.get_parent() == null:
+			_homes[i].add_child(part)
+		elif not wanted and part.get_parent() != null:
+			_homes[i].remove_child(part)
+
+func _geometry() -> Array:
+	var out := find_children("*", "GeometryInstance3D", true, false)
+	for part in _detail:
+		if part.get_parent() == null:
+			out.append(part)
+	return out
+
+## Parts that are out of the tree would not be freed with the car.
+func _free_loose_parts() -> void:
+	for part in _detail:
+		if is_instance_valid(part) and part.get_parent() == null:
+			part.free()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_free_loose_parts()
+
+static var _led_cache: ArrayMesh
+
+static func _led_mesh() -> ArrayMesh:
+	if _led_cache == null:
+		var lamp := BoxMesh.new()
+		lamp.size = Vector3(0.014, 0.012, 0.008)
+		var arrays := lamp.get_mesh_arrays()
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in 12:
+			for index: int in arrays[Mesh.ARRAY_INDEX]:
+				tool.set_color(Color((i + 0.5) / 12.0, 0, 0))
+				tool.set_normal(arrays[Mesh.ARRAY_NORMAL][index])
+				tool.add_vertex(arrays[Mesh.ARRAY_VERTEX][index] + Vector3(-0.099 + i * 0.018, 0, 0))
+		_led_cache = tool.commit()
+	return _led_cache
+
+static func _rev_lights() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/rev_lights.gdshader")
+	return m
 
 ## Glowing brake discs, the steering wheel with its rev lights and the exhaust flame.
 func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
@@ -227,6 +320,7 @@ func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
 	_disc_material.emission_enabled = true
 	_disc_material.emission = Color(1.0, 0.32, 0.04)
 	_disc_material.emission_energy_multiplier = 0.0
+	_discs.clear()
 	var disc := TorusMesh.new()
 	disc.inner_radius = 0.09
 	disc.outer_radius = 0.16
@@ -241,20 +335,20 @@ func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
 		ring.rotation.z = PI * 0.5
 		ring.scale = Vector3(1.0, 0.25, 1.0)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.visible = false      # only drawn once it glows
+		_discs.append(ring)
 
 	_helm = Node3D.new()
 	_helm.position = Vector3(0, 0.66, -0.29)
 	_helm.rotation.x = -0.25
 	add_child(_helm)
-	_part(meshes["helm"], shared["carbon"], _helm)
-	_leds.clear()
-	var lamp := BoxMesh.new()
-	lamp.size = Vector3(0.014, 0.012, 0.008)
-	for i in 12:
-		var led := _part(lamp, shared["led_off"], _helm)
-		led.position = Vector3(-0.099 + i * 0.018, 0.045, 0.02)
-		led.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_leds.append(led)
+	var grip := _part(meshes["helm"], shared["carbon"], _helm)
+	grip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_leds = _part(_led_mesh(), shared["rev_lights"], _helm)
+	_leds.position = Vector3(0, 0.045, 0.02)
+	_leds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lit = -1
+	_wheel_parts = [grip, _leds]
 
 	_flames.clear()
 	var glow := QuadMesh.new()
@@ -267,6 +361,12 @@ func _build_wheel_details(shared: Dictionary, meshes: Dictionary) -> void:
 		_flames.append(flame)
 
 ## Unburnt fuel lighting in the exhaust on a downshift.
+## Draws what is otherwise only seen mid-race, so that its shaders are compiled beforehand.
+func show_effects() -> void:
+	_disc_material.emission_energy_multiplier = 1.0
+	for part: GeometryInstance3D in _discs + _flames:
+		part.visible = true
+
 func backfire() -> void:
 	_flame_time = 0.11
 
@@ -377,9 +477,9 @@ func set_ghost(on: bool) -> void:
 	if _ghost_overlay == null:
 		_ghost_overlay = ShaderMaterial.new()
 		_ghost_overlay.shader = load("res://shaders/ghost.gdshader")
-	for node in find_children("*", "MeshInstance3D", true, false):
+	for node in _geometry():
 		var mesh := node as MeshInstance3D
-		if mesh == _blob:   # the contact shadow is a flat quad: tinting it paints a slab
+		if mesh == null or mesh == _blob:   # the contact shadow is a flat quad: tinting it paints a slab
 			continue
 		mesh.transparency = 0.65 if on else 0.0
 		mesh.material_overlay = _ghost_overlay if on else null
@@ -414,6 +514,10 @@ func _breakable(pivot: Vector3) -> Node3D:
 ## Bends, sheds and removes parts to match the damage zones.
 func set_damage(model: DamageModel) -> void:
 	_paint.set_shader_parameter("scratch", model.scratches)
+	var sound := true
+	for health in model.zones:
+		sound = sound and health >= DestructibleCarSystem.SCUFFED
+	set_intact(sound)
 	parts.apply(model)
 
 ## Front wing halves and rear wing, for tests.
@@ -447,21 +551,33 @@ func _animate_details(delta: float, car: FormulaCarController, steer: float) -> 
 	# Discs soak up heat under braking and give it back to the air.
 	var heating := car.brake * clampf(car.speed() / 60.0, 0.0, 1.4) * 1.8
 	brake_heat = clampf(brake_heat + delta * (heating - brake_heat * (0.35 + car.speed() / 200.0)), 0.0, 1.0)
-	_disc_material.emission_energy_multiplier = brake_heat * brake_heat * 2.6
+	var glowing := _detailed and brake_heat > 0.12
+	if _discs[0].visible != glowing:
+		for disc in _discs:
+			disc.visible = glowing
+	if glowing:
+		var energy := brake_heat * brake_heat * 2.6
+		if absf(_disc_material.emission_energy_multiplier - energy) > 0.04:
+			_disc_material.emission_energy_multiplier = energy
 	# Each wheel follows the road while the body rides on its springs.
 	for i in _wheels.size():
 		var pivot := _wheels[i].get_parent().get_parent() as Node3D
-		var zone := DamageModel.Zone.WHEEL_FL + i
-		pivot.position.y = CarMeshBuilder.WHEEL_R + float(car.wheel_travel[i]) + parts.drop(zone)
-	_helm.rotation.z = -clampf(steer * 5.0, -1.9, 1.9)
+		var height := CarMeshBuilder.WHEEL_R + float(car.wheel_travel[i]) + parts.drop(DamageModel.Zone.WHEEL_FL + i)
+		if absf(pivot.position.y - height) > 0.002:
+			pivot.position.y = height
+	var turn := -clampf(steer * 5.0, -1.9, 1.9)
+	if absf(_helm.rotation.z - turn) > 0.01:
+		_helm.rotation.z = turn
 	var lit := lit_leds(car.rpm)
-	var shared := _materials()
-	for i in _leds.size():
-		_leds[i].material_override = shared["led_lit"][i / 4] if i < lit else shared["led_off"]
+	if lit != _lit:
+		_lit = lit
+		_leds.set_instance_shader_parameter("lit", float(lit))
 	if car.gear < _last_gear and car.speed() > 20.0:
 		backfire()
 	_last_gear = car.gear
+	if _flame_time <= 0.0:
+		return
 	_flame_time = maxf(_flame_time - delta, 0.0)
 	for i in _flames.size():
-		_flames[i].visible = _flame_time > 0.0 and (i == 0 or fmod(_flame_time, 0.05) > 0.02)
+		_flames[i].visible = _detailed and _flame_time > 0.0 and (i == 0 or fmod(_flame_time, 0.05) > 0.02)
 		_flames[i].scale = Vector3.ONE * (0.6 + 6.0 * _flame_time)

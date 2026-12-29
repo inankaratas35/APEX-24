@@ -73,11 +73,47 @@ func _run() -> void:
 	_check(visual.number_shown() == 44 and visual._paint.get_shader_parameter("pattern") == null, "no design means the team's paint")
 	visual.queue_free()
 
+	await _distant()
 	_aero()
 	_race()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
 	print("CUSTOM TEST: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+## A distant car's parts are out of the tree; nothing may forget about them.
+func _distant() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var orphans := Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	var car := CarVisual.new()
+	add_child(car)
+	car.setup(0, sample())
+	var all := car.find_children("*", "GeometryInstance3D", true, false).size()
+	car.set_detailed(false)
+	_check(car.find_children("*", "GeometryInstance3D", true, false).size() == 2, "far away only the merged car and its shadow remain")
+	car.set_ghost(true)
+	car.set_detailed(true)
+	var meshes := car.find_children("*", "MeshInstance3D", true, false)
+	var ghosted := meshes.filter(func(m: Node) -> bool: return (m as MeshInstance3D).material_overlay != null)
+	_check(car.find_children("*", "GeometryInstance3D", true, false).size() == all, "every part comes back")
+	_check(ghosted.size() == meshes.size() - 1, "ghosted while away, it is still a hologram up close")
+	car.set_detailed(false)
+	car.setup(0, sample())
+	_check(car.detailed() and car.find_children("*", "GeometryInstance3D", true, false).size() == all, "redressing a distant car works")
+	# Sound cars wear one body; damage splits it into its zones, a repair joins it again.
+	var damage := DamageModel.new()
+	damage.zones[DamageModel.Zone.NOSE] = 0.4
+	car.set_damage(damage)
+	var split := car.find_children("*", "MeshInstance3D", true, false).size()
+	damage.zones[DamageModel.Zone.NOSE] = 1.0
+	car.set_damage(damage)
+	var joined := car.find_children("*", "MeshInstance3D", true, false).size()
+	_check(split - joined >= 20, "%d fewer meshes to draw while sound" % (split - joined))
+	car.set_detailed(false)
+	car.free()
+	await get_tree().process_frame      # parts replaced by setup are freed at the frame's end
+	await get_tree().process_frame
+	_check(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) <= orphans, "nothing is left behind when it goes")
 
 ## Each aero preset on the same straight and the same corner.
 func _aero() -> void:

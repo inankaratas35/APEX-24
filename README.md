@@ -49,16 +49,24 @@ driving assists are in **Settings > Driving**. The starting tyre and ghost mode 
 
 ## Race systems
 
-- **Damage** (Off / Visual / Standard / Realistic, chosen in race setup): front and rear wings, suspension,
-  floor and engine. A damaged car stays drivable to the pits except in Realistic mode.
+- **Damage** (Off / Visual / Standard / Realistic, chosen in race setup): twelve zones (both halves of the
+  front wing, nose, rear wing, both sidepods, engine cover, floor, four wheels) that scuff, bend and come
+  off. A damaged car stays drivable to the pits except in Realistic mode.
+- **Debris:** parts that come off stay on the road as physical objects. Hitting one hurts, and hitting a big
+  one at speed lifts the car. The computer drivers steer round what they see; marshals clear it after 45 s.
+- **Contact and rollover:** taps unsettle the car and have to be caught; a hard swipe wheel to wheel can
+  throw one. A car left upside down is put back after 3 s, or is out of the race in Realistic mode.
 - **Pit stops and tyres:** all ten circuits have a drivable pit lane with an 80 km/h limit. Five compounds
   (Soft, Medium, Hard, Intermediate, Wet) with wear and temperature. Press **B**, drive into the lane and
   the car stops in your team box, gets new tyres and repairs, and drives out.
 - **Box crew:** Şef Düdük, a little purple van with a screen for a face, waves you in while Cıvata, a
   one-eyed robot on tracks, changes all four wheels.
-- **Ghost mode** (on by default, can be turned off): in a pile-up of three or more cars, the cars there and
-  those arriving pass through each other (barriers stay solid) and only turn solid again once clearly
-  apart. Nobody is ghosted at the start of a race.
+- **Ghost mode** (three rules, chosen in race setup): **Smart** (default) ghosts the cars in a pile-up and a
+  car about to ram another without braking; the car being rammed stays solid. **Pile-ups only** and **Off**
+  are the other two. Nobody is ghosted off the start.
+- **Car customiser** (Garage): team paint or your own design with six patterns, four finishes, colours,
+  number, three-letter tag, helmet and an aero setup (balanced / high downforce / low drag). Saved to
+  `user://custom_car.cfg` and seen by everyone online.
 
 ## Graphics
 

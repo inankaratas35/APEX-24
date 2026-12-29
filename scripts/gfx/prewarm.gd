@@ -30,6 +30,7 @@ func setup(camera: Camera3D, debris: DebrisPool) -> void:
 	add_child(solid)
 	solid.setup(2)
 	solid.position = Vector3(3, 0, 0)
+	solid.show_effects()      # glowing discs and exhaust flame start hidden
 	for emitter in [ParticleFactory.spray(20), ParticleFactory.sparks(), ParticleFactory.smoke()]:
 		add_child(emitter)
 		emitter.position = Vector3(-2, 0.5, 0)

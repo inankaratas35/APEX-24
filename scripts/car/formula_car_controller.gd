@@ -30,6 +30,9 @@ const WHEELS := [Vector2(-0.82, -1.80), Vector2(0.82, -1.80), Vector2(-0.82, 1.6
 const IDLE_RPM := 4000.0
 const REDLINE_RPM := 15500.0
 const SUBSTEPS := 4
+## Limits of a launch: about two metres of air, however violent the hit.
+const MAX_LAUNCH := 6.0
+const MAX_TUMBLE := Vector2(2.5, 6.5)     # pitch and roll, rad/s
 const MAX_LOCK := 0.46           # rad of road wheel, hairpins
 
 enum Traction { OFF, MEDIUM, FULL }
@@ -226,9 +229,9 @@ func launch(up: float, pitch_rate: float, roll_rate: float, yaw_kick: float) -> 
 		air_pitch = _pitch
 		air_roll = _roll
 		position.y += 0.05
-	_air_vy = maxf(_air_vy, up)
-	_pitch_rate += pitch_rate
-	_roll_rate += roll_rate
+	_air_vy = clampf(up, _air_vy, maxf(MAX_LAUNCH, _air_vy))
+	_pitch_rate = clampf(_pitch_rate + pitch_rate, -MAX_TUMBLE.x, MAX_TUMBLE.x)
+	_roll_rate = clampf(_roll_rate + roll_rate, -MAX_TUMBLE.y, MAX_TUMBLE.y)
 	yaw_rate = clampf(yaw_rate + yaw_kick, -5.0, 5.0)
 	upside_time = 0.0
 

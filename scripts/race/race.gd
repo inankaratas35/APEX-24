@@ -3,6 +3,9 @@ extends Node3D
 
 const HUD := preload("res://scripts/ui/hud.gd")
 const ROLLOVER_WAIT := 3.0
+## Sideways speed between two cars that makes their wheels lock and throws one: a real
+## swerve into another car, not the rubbing that goes on all the way round a lap.
+const INTERLOCK_SWIPE := 11.0
 const RECOVER_GHOST := 3.0
 const PAUSE := preload("res://scripts/ui/pause_menu.gd")
 
@@ -522,7 +525,7 @@ func _contact_dynamics(a: FormulaCarController, b: FormulaCarController, n: Vect
 	var interlock := absf(across) > 1.3 and absf(across) < 2.2 and absf(along) > 1.6 and absf(along) < 4.0
 	var rear := a if along > 0.0 else b
 	var front := b if along > 0.0 else a
-	if interlock and sideways > 4.0 and rear.speed() > 35.0:
+	if interlock and sideways > INTERLOCK_SWIPE and rear.speed() > 35.0:
 		var towards := signf((front.position - rear.position).dot(rear.side()))
 		rear.launch(2.0 + sideways * 0.25, 0.7, -towards * (1.0 + sideways * 0.22), -towards * 0.5)
 	elif closing > 16.0:
@@ -744,6 +747,10 @@ func _process(delta: float) -> void:
 		var car: FormulaCarController = cars[i]
 		var to := car.global_position - cam
 		var near: bool = i == local_index or (to.length_squared() < reach * reach and to.dot(view) > -6.0)
+		if car.visual != null:
+			# In a little sooner than out, so a car on the line does not flicker between.
+			var limit := float(Settings.gfx["lod"]) + (12.0 if car.visual.detailed() else 6.0)
+			car.visual.set_detailed(i == local_index or to.length_squared() < limit * limit)
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
 		_present_pit(i, car)
 	_pulse_pit_box()

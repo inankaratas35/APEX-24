@@ -34,6 +34,26 @@ static func far_mesh() -> ArrayMesh:
 	dark.commit(_far)
 	return _far
 
+static var _whole: Dictionary = {}
+
+## The undamaged car's body as one mesh per material.  The separate zone meshes are only
+## needed once something bends or comes off, and cost twenty draws a car until then.
+static func whole() -> Dictionary:
+	if _whole.is_empty():
+		var parts := meshes()
+		var paint := ["paint", "nose_paint", "pod_l_paint", "pod_r_paint", "cover_paint", "fw_l_paint", "fw_r_paint", "fw_l_plate", "fw_r_plate", "rw_paint"]
+		var carbon := ["carbon", "nose_carbon", "pod_l_carbon", "pod_r_carbon", "cover_carbon", "diffuser_carbon",
+			"susp_fl", "susp_fr", "susp_rl", "susp_rr", "fw_l_carbon", "fw_r_carbon", "rw_carbon"]
+		_whole = {"paint": _join(paint), "carbon": _join(carbon), "carbon_halo": _join(carbon + ["halo"])}
+	return _whole
+
+static func _join(keys: Array) -> ArrayMesh:
+	var parts := meshes()
+	var tool := SurfaceTool.new()
+	for key: String in keys:
+		tool.append_from(parts[key], 0, Transform3D.IDENTITY)
+	return tool.commit()
+
 static func meshes() -> Dictionary:
 	if _cache.is_empty():
 		_build()

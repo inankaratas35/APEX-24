@@ -7,6 +7,7 @@ var cars: Array = []
 var local_index := 0
 var _outline := PackedVector2Array()
 var _pit := PackedVector2Array()
+var _colours: Array[Color] = []      # looked up once: designs do not change mid-race
 var _scale := 1.0
 var _origin := Vector2.ZERO
 
@@ -14,6 +15,9 @@ func setup(generator: TrackGenerator, car_list: Array, local: int) -> void:
 	track = generator
 	cars = car_list
 	local_index = local
+	_colours.clear()
+	for car: FormulaCarController in cars:
+		_colours.append(GameState.colour_of(car.driver_index))
 	custom_minimum_size = Vector2(260, 220)
 	size = custom_minimum_size
 	var b := track.bounds
@@ -52,7 +56,7 @@ func _draw() -> void:
 	draw_string(font, at, "PIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.3, 0.95, 1.0))
 	for i in cars.size():
 		if i != local_index:
-			draw_circle(_map(cars[i].position), 4.0, GameState.colour_of(cars[i].driver_index))
+			draw_circle(_map(cars[i].position), 4.0, _colours[i])
 	var me := _map(cars[local_index].position)
 	draw_circle(me, 7.0, Color.WHITE)
-	draw_circle(me, 5.0, GameState.colour_of(cars[local_index].driver_index))
+	draw_circle(me, 5.0, _colours[local_index])

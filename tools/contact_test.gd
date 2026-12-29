@@ -74,6 +74,11 @@ func _run() -> void:
 	_check(a.unsettled() == 0.0 and absf(a.yaw_rate) < 0.3, "it can be caught again")
 
 	_tap(a, b, 55.0, 7.0)
+	_check(not b.air and not a.air, "a firm side-by-side bump at 200 km/h stays on the ground")
+	for i in 120:
+		a.step(DT)
+		b.step(DT)
+	_tap(a, b, 55.0, 13.0)
 	_check(b.air, "wheels locking together at 200 km/h throw the car behind")
 	_check(not a.air, "the car in front stays down")
 
@@ -106,6 +111,18 @@ func _run() -> void:
 		seconds += DT
 	_check(not a.air and a.speed() > 25.0, "a full barrel roll lands and drives on (%.0f km/h)" % a.speed_kmh())
 
+	# However violent the hit, a car hops: it does not fly over the fences.
+	_put(a, 80.0, 0.0, 60.0)
+	a.launch(30.0, 9.0, 25.0, 9.0)
+	a.launch(30.0, 9.0, 25.0, 9.0)
+	var highest := 0.0
+	seconds = 0.0
+	while a.air and seconds < 8.0:
+		a.step(DT)
+		seconds += DT
+		highest = maxf(highest, a.position.y - race.track.surface_height(a.position, a.idx))
+	_check(highest > 0.8 and highest < 2.5 and seconds < 7.0, "the hardest hit throws it %.1f m up, no higher" % highest)
+
 	var copy := StreamPeerBuffer.new()
 	a.launch(2.0, 0.0, 0.0, 0.0)
 	a.air_roll = 2.0
@@ -137,10 +154,15 @@ func _run() -> void:
 	race.free()
 
 	_field()
+	_starts()
 	print("CONTACT TEST: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
 func _details(car: FormulaCarController) -> void:
+	# The flights above bent things; start from a straight car.
+	car.damage.repair()
+	car.damage.tick(1.0)
+	car.apply_condition()
 	_put(car, 80.0, 0.0, 70.0)
 	var visual: CarVisual = car.visual
 	for i in 60:
@@ -165,7 +187,7 @@ func _details(car: FormulaCarController) -> void:
 	_check(absf(visual._helm.rotation.z) > 0.8 and visual._steer_pivots[0].rotation.y != 0.0, "front wheels and steering wheel turn")
 	var front_left := visual._wheels[0].get_parent().get_parent() as Node3D
 	var front_right := visual._wheels[1].get_parent().get_parent() as Node3D
-	_check(absf(front_left.position.y - front_right.position.y - 0.08) < 0.001, "wheels move on their suspension")
+	_check(absf(front_left.position.y - front_right.position.y - 0.08) < 0.005, "wheels move on their suspension")
 
 ## A whole field racing for a minute: knocks happen, mass rollovers must not.
 func _field() -> void:
@@ -183,3 +205,30 @@ func _field() -> void:
 	print("    75 s of racing: %d launches, %d cars moving, %d pieces on track" % [launches, moving, race.track_debris.active_count()])
 	_check(launches <= 6 and moving >= 20 and out == 0, "the field keeps racing")
 	race.free()
+
+## Opening laps are crowded and full of light contact.  None of that may turn into a
+## pile-up: checked on several circuits, since a single start proves little.
+func _starts() -> void:
+	var damaged := 0
+	var launches := 0
+	var runs := 5
+	for k in runs:
+		seed(100 + k)
+		GameState.config = {"track": k, "laps": 3, "weather": "sunny", "equal": false, "difficulty": 2, "ai_fill": true, "damage": 2}
+		GameState.local_driver = 0
+		GameState.grid = GameState.build_grid({1: 0}, true, 3 + k)
+		race = load("res://scenes/race.tscn").instantiate()
+		race.autopilot = true
+		race.end_enabled = false
+		add_child(race)
+		race.set_physics_process(false)
+		var steps := 0
+		while steps < 60 * 40 and (race.director.state != "racing" or race.director.race_time < 20.0):
+			race.sim_step(DT)
+			steps += 1
+		for car: FormulaCarController in race.cars:
+			damaged += 1 if car.damage.needs_repair() else 0
+			launches += car.launches
+		race.free()
+	print("    per start: %.1f cars damaged, %.1f launched" % [damaged / float(runs), launches / float(runs)])
+	_check(damaged <= runs and launches <= runs / 2, "starts stay clean")

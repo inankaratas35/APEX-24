@@ -153,6 +153,8 @@ func place(event: Dictionary, car: FormulaCarController) -> void:
 
 ## Copies the car's own meshes for this part, so it keeps its livery.
 func _wear_skin(skin: Node3D, zone: int, car: FormulaCarController) -> void:
+	if car.visual != null:
+		car.visual.expose_parts()      # they are not in the tree on a distant or sound car
 	for child in skin.get_children():
 		skin.remove_child(child)
 		child.queue_free()
