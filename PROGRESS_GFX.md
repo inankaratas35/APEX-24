@@ -14,7 +14,7 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - [x] 5. Işık, gökyüzü, renk
 - [x] 6. Asfalt ve zemin
 - [x] 7. Ağaçlar ve pist kenarı
-- [ ] 8. Yağmur atmosferi, ıslak yol
+- [x] 8. Yağmur atmosferi, ıslak yol
 - [ ] 9. Kırmızı arka ışık, bloom, sprey
 - [ ] 10. Performans, son kontrol, rapor
 
@@ -84,4 +84,14 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
   beyaz çadırlar (yeşil bölgelerdeki pistlerde). Hepsi bariyer çizgisinde veya arkasında; sürüş değişmedi.
 - Seyirciler insan silueti; uzakta billboard.
 - 24 araç, güneşli: Orta 133, Yüksek 118, Ultra 103 FPS.
+
+### ADIM 8 notları
+- Yağmur görünümü: süt grisi gökyüzü (bulut kontrastı korunuyor), 60 m'ye kadar net, 320 m'de ufuk renginde kaybolan
+  derinlik sisi (Godot'nun FOG_MODE_DEPTH'i). Dinamik havada sis kademeli kapanır; kuru görünümler aynı kaldı.
+- Islak asfalt: suyun altında ayna payı (METALLIC), daha geniş birikintiler, bakış yönünde ince dalgalanma.
+- Kök neden: yansımalar neredeyse görünmüyordu çünkü `ssr_max_steps` 64 ışını birkaç on pikselde bitiriyordu.
+  Islakta 256 (SDFGI açıksa 384) adım ve daha geç sönme ile ağaç, bariyer, köprü ve araç yansımaları dikey uzuyor.
+  Ekran dışı için gökyüzü yansıması kullanılıyor (ReflectionProbe gerekmedi).
+- SSR kapalı ayarlarda yol yeni gri gökyüzü rengiyle parlıyor.
+- 24 araç, yağmur: Orta 199, Yüksek 168, Ultra 133 FPS.
 

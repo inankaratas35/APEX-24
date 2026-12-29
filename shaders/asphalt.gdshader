@@ -75,17 +75,22 @@ void fragment() {
 	float dusty = smoothstep(half_width - 1.5, half_width, abs(UV.x)) * smoothstep(0.25, 0.85, noise(w * 2.4) * 0.6 + noise(w * 0.6) * 0.4);
 	col = mix(col, dust_color * (0.6 + 0.8 * grain) * 0.35, dusty * 0.7);
 
-	float puddle = smoothstep(0.50, 0.72, noise(w * 0.14) * 0.7 + noise(w * 0.47) * 0.3) * apex_wetness;
+	// Standing water: wide sheets that join up, deepest where the noise peaks.
+	float puddle = smoothstep(0.40, 0.62, noise(w * 0.11) * 0.7 + noise(w * 0.39) * 0.3) * apex_wetness;
 	float wet = apex_wetness;
-	ALBEDO = col * mix(1.0, 0.7, wet);
+	// Water darkens the stone and lays a mirror over it: most of one where it stands in sheets.
+	// The white lines stay paint.
+	float no_mirror = step(0.2, apex_fake_gloss);
+	float mirror = wet * (0.3 + 0.5 * puddle) * (1.0 - 0.75 * line) * (1.0 - 0.6 * no_mirror);
+	ALBEDO = mix(col * mix(1.0, 0.55, wet), vec3(0.34), mirror);
 	// Without screen-space reflections a mirror-smooth road only shows the bright sky,
 	// so keep it rougher and darker there (apex_fake_gloss is high in that case).
 	float no_ssr = step(0.2, apex_fake_gloss);
 	// Dry tarmac keeps a broad sheen under a low sun, most where the rubber has polished it.
 	float dry_rough = 0.83 - 0.17 * groove + 0.1 * marks - 0.06 * repair + 0.08 * (grain - 0.5);
-	ROUGHNESS = mix(mix(dry_rough, mix(0.16, 0.3, no_ssr), wet), mix(0.02, 0.1, no_ssr), puddle);
-	SPECULAR = mix(0.28, mix(0.85, 0.5, no_ssr), wet);
-	METALLIC = 0.35 * puddle * (1.0 - no_ssr);
+	ROUGHNESS = mix(mix(dry_rough, mix(0.09, 0.28, no_ssr), wet), mix(0.015, 0.09, no_ssr), puddle);
+	SPECULAR = mix(0.28, mix(1.0, 0.5, no_ssr), wet);
+	METALLIC = mirror;
 
 	// Two turns of the grain map at different sizes, so its tile never shows.
 	vec3 g1 = texture(grain_normal, w * 0.45).rgb;
@@ -95,10 +100,16 @@ void fragment() {
 	vec3 r2 = texture(ripple_normal, w * 0.83 - vec2(TIME * 0.06, TIME * 0.11)).rgb;
 	vec3 ripple = normalize((r1 + r2) - 1.0) * 0.5 + 0.5;
 	NORMAL_MAP = mix(grain_n, mix(vec3(0.5, 0.5, 1.0), ripple, 0.35), puddle);
-	NORMAL_MAP_DEPTH = mix(0.65, 0.14, wet);
+	NORMAL_MAP_DEPTH = mix(0.65, 0.1, wet);
+
+	// Tiny slopes towards and away from the eye draw reflections out up and down, the way
+	// lights and trees streak across a wet road.
+	vec3 toward = normalize(VIEW - NORMAL * dot(VIEW, NORMAL));
+	float chop = noise(w * 6.0 + vec2(0.0, TIME * 1.7)) - 0.5;
+	NORMAL = normalize(NORMAL + toward * chop * 0.022 * wet * (1.0 - 0.6 * puddle));
 
 	// Cheap analytic wet-road glare: grazing-angle sky reflection broken into streaks.
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	float streak = 0.55 + 0.9 * noise(vec2(UV.x * 1.7, UV.y * 0.06)) * noise(vec2(UV.x * 0.4 + 11.0, UV.y * 0.13));
-	EMISSION = apex_sky * fresnel * streak * wet * (0.5 + 0.9 * puddle) * apex_fake_gloss;
+	EMISSION = apex_sky * fresnel * streak * wet * (0.4 + 0.8 * puddle) * apex_fake_gloss * 0.7;
 }

@@ -41,7 +41,34 @@ func _run() -> void:
 	add_child(wet)
 	wet.setup("rain", false)
 	_check(wet.environment.tonemap_mode == Environment.TONE_MAPPER_ACES, "rain keeps its own")
-	wet.free()
+	# Rain: a bright milky sky, clear close by, the distance lost in murk of the same colour.
+	var rain: Dictionary = EnvironmentController.LOOKS["rain"]
+	for key in ["horizon", "zenith"]:
+		var c: Color = rain[key]
+		_check(c.get_luminance() > 0.55 and c.s < 0.14, "the rain %s is a light neutral grey (%.2f, saturation %.2f)" % [key, c.get_luminance(), c.s])
+	var w: Environment
+	var again := EnvironmentController.new()
+	add_child(again)
+	again.setup("rain", false)
+	w = again.environment
+	_check(w.fog_mode == Environment.FOG_MODE_DEPTH and w.fog_depth_begin >= 50.0 and w.fog_depth_begin <= 80.0, "clear to %.0f m" % w.fog_depth_begin)
+	_check(w.fog_depth_end >= 280.0 and w.fog_depth_end <= 420.0 and w.fog_density > 0.9, "gone by %.0f m" % w.fog_depth_end)
+	_check(w.fog_light_color.is_equal_approx(rain["horizon"]), "the murk is the colour of the horizon")
+	_check(w.ssr_depth_tolerance > 0.4, "reflections reach for thin things on the wet road")
+	_check(w.ssr_max_steps >= 192 and w.ssr_fade_out <= 1.0, "and carry far enough to stretch down it (%d steps, fade %.1f)" % [w.ssr_max_steps, w.ssr_fade_out])
+	again.free()
+	var changing := EnvironmentController.new()
+	add_child(changing)
+	changing.setup("dynamic", false)
+	var d := changing.environment
+	_check(d.fog_mode == Environment.FOG_MODE_EXPONENTIAL and is_equal_approx(d.fog_density, sunny["fog"]) and d.ssr_depth_tolerance < 0.35, "a dry day is as before")
+	changing.update_weather(70.0)
+	var ends := d.fog_depth_end
+	changing.update_weather(120.0)
+	_check(d.fog_mode == Environment.FOG_MODE_DEPTH and d.fog_depth_end < ends, "the murk closes in as the rain arrives")
+	changing.update_weather(299.0)
+	_check(d.fog_mode == Environment.FOG_MODE_EXPONENTIAL, "and lifts again")
+	changing.free()
 
 	var track := TrackGenerator.new()
 	add_child(track)

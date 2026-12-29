@@ -8,15 +8,15 @@ const SKY_FLAT := preload("res://shaders/sky_flat.gdshader")
 
 const LOOKS := {
 	"sunny": {"zenith": Color(0.10, 0.28, 0.66), "horizon": Color(0.62, 0.74, 0.90), "cloud_light": Color(1.0, 0.98, 0.95), "cloud_dark": Color(0.52, 0.58, 0.70),
-		"coverage": 0.36, "density": 0.9, "sun_color": Color(1.0, 0.86, 0.66), "sun_energy": 2.5, "sun_elevation": 24.0, "ambient": 1.0, "fog": 0.00065, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0, "shade": Color(0.30, 0.48, 0.95), "shade_mix": 0.45, "aerial": 0.75, "scatter": 0.22, "filmic": 1.0},
+		"coverage": 0.36, "density": 0.9, "sun_color": Color(1.0, 0.86, 0.66), "sun_energy": 2.5, "sun_elevation": 24.0, "ambient": 1.0, "fog": 0.00065, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0, "shade": Color(0.30, 0.48, 0.95), "shade_mix": 0.45, "aerial": 0.75, "scatter": 0.22, "filmic": 1.0, "murk": 0.0},
 	"overcast": {"zenith": Color(0.30, 0.36, 0.46), "horizon": Color(0.58, 0.62, 0.68), "cloud_light": Color(0.80, 0.82, 0.86), "cloud_dark": Color(0.34, 0.37, 0.43),
-		"coverage": 0.78, "density": 1.2, "sun_color": Color(0.85, 0.88, 0.95), "sun_energy": 0.7, "sun_elevation": 52.0, "ambient": 1.1, "fog": 0.0007, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0},
-	"rain": {"zenith": Color(0.22, 0.27, 0.35), "horizon": Color(0.52, 0.57, 0.64), "cloud_light": Color(0.66, 0.70, 0.77), "cloud_dark": Color(0.22, 0.25, 0.30),
-		"coverage": 0.95, "density": 1.5, "sun_color": Color(0.72, 0.78, 0.90), "sun_energy": 0.8, "sun_elevation": 55.0, "ambient": 1.5, "fog": 0.0024, "wet": 1.0, "rain": 1.0, "stars": 0.0, "night": 0.0, "exposure": 1.2, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0},
+		"coverage": 0.78, "density": 1.2, "sun_color": Color(0.85, 0.88, 0.95), "sun_energy": 0.7, "sun_elevation": 52.0, "ambient": 1.1, "fog": 0.0007, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0, "murk": 0.0},
+	"rain": {"zenith": Color(0.57, 0.60, 0.64), "horizon": Color(0.70, 0.72, 0.75), "cloud_light": Color(0.93, 0.94, 0.96), "cloud_dark": Color(0.36, 0.39, 0.45),
+		"coverage": 0.95, "density": 1.5, "sun_color": Color(0.84, 0.86, 0.90), "sun_energy": 0.75, "sun_elevation": 55.0, "ambient": 1.05, "fog": 0.0024, "wet": 1.0, "rain": 1.0, "stars": 0.0, "night": 0.0, "exposure": 1.0, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0, "murk": 1.0},
 	"sunset": {"zenith": Color(0.14, 0.18, 0.45), "horizon": Color(0.98, 0.52, 0.24), "cloud_light": Color(1.0, 0.68, 0.45), "cloud_dark": Color(0.36, 0.22, 0.36),
-		"coverage": 0.42, "density": 1.0, "sun_color": Color(1.0, 0.56, 0.28), "sun_energy": 1.7, "sun_elevation": 11.0, "ambient": 0.9, "fog": 0.0006, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0},
+		"coverage": 0.42, "density": 1.0, "sun_color": Color(1.0, 0.56, 0.28), "sun_energy": 1.7, "sun_elevation": 11.0, "ambient": 0.9, "fog": 0.0006, "wet": 0.0, "rain": 0.0, "stars": 0.0, "night": 0.0, "exposure": 1.0, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0, "murk": 0.0},
 	"night": {"zenith": Color(0.004, 0.007, 0.022), "horizon": Color(0.045, 0.055, 0.11), "cloud_light": Color(0.09, 0.10, 0.16), "cloud_dark": Color(0.02, 0.025, 0.045),
-		"coverage": 0.30, "density": 0.8, "sun_color": Color(0.55, 0.66, 1.0), "sun_energy": 0.35, "sun_elevation": 38.0, "ambient": 1.4, "fog": 0.0007, "wet": 0.0, "rain": 0.0, "stars": 1.0, "night": 1.0, "exposure": 1.1, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0},
+		"coverage": 0.30, "density": 0.8, "sun_color": Color(0.55, 0.66, 1.0), "sun_energy": 0.35, "sun_elevation": 38.0, "ambient": 1.4, "fog": 0.0007, "wet": 0.0, "rain": 0.0, "stars": 1.0, "night": 1.0, "exposure": 1.1, "shade": Color(0.0, 0.0, 0.0), "shade_mix": 1.0, "aerial": 0.0, "scatter": 0.0, "filmic": 0.0, "murk": 0.0},
 }
 
 var environment: Environment
@@ -119,7 +119,7 @@ func _apply_look(l: Dictionary) -> void:
 	sun.light_color = l["sun_color"]
 	sun.rotation_degrees = Vector3(-float(l["sun_elevation"]), 35.0, 0.0)
 	_apply_brightness()
-	environment.fog_density = l["fog"]
+	_apply_fog(l)
 	environment.fog_light_color = (l["horizon"] as Color)
 	# Far things take on the colour of the sky behind them, and glow towards the sun.
 	environment.fog_aerial_perspective = l["aerial"]
@@ -131,6 +131,22 @@ func _apply_look(l: Dictionary) -> void:
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC if float(l["filmic"]) > 0.5 else Environment.TONE_MAPPER_ACES
 	RenderingServer.global_shader_parameter_set("apex_sky", (l["horizon"] as Color).lerp(l["zenith"], 0.35))
 	_apply_ssr()
+
+## Clear air thins evenly with distance.  Rain ("murk") is clear close by and then closes in:
+## trees are fading from 150 m and lost by 300 m, in the colour of the horizon.
+func _apply_fog(l: Dictionary) -> void:
+	var murk: float = l["murk"]
+	if murk <= 0.001:
+		environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+		environment.fog_density = l["fog"]
+		environment.fog_sky_affect = 0.15
+		return
+	environment.fog_mode = Environment.FOG_MODE_DEPTH
+	environment.fog_depth_begin = 60.0 * murk
+	environment.fog_depth_end = lerpf(1500.0, 320.0, murk)
+	environment.fog_depth_curve = 1.0
+	environment.fog_density = lerpf(0.65, 0.95, murk)     # the most it can hide
+	environment.fog_sky_affect = lerpf(0.15, 0.2, murk)
 
 ## Presets without trackside lamps brighten the night so the road stays readable.
 func _apply_brightness() -> void:
@@ -152,10 +168,13 @@ func _apply_sky() -> void:
 
 func _apply_ssr() -> void:
 	environment.ssr_enabled = Settings.gfx["ssr"]
-	environment.ssr_max_steps = int(lerpf(20.0, 72.0 if Settings.gfx["sdfgi"] else 40.0, wetness))
-	environment.ssr_fade_in = 0.1
-	environment.ssr_fade_out = 2.5
-	environment.ssr_depth_tolerance = 0.3
+	# A wet road is a mirror: march much further, fade later, and accept thinner things (fences,
+	# trunks, wheels).  The step count sets how many pixels a reflection can reach down the road.
+	# What the screen cannot see falls back to the sky's reflection.
+	environment.ssr_max_steps = int(lerpf(20.0, 384.0 if Settings.gfx["sdfgi"] else 256.0, wetness))
+	environment.ssr_fade_in = lerpf(0.1, 0.05, wetness)
+	environment.ssr_fade_out = lerpf(2.5, 0.6, wetness)
+	environment.ssr_depth_tolerance = lerpf(0.3, 0.7, wetness)
 	# Without screen-space reflections the road fakes its own glare.
 	RenderingServer.global_shader_parameter_set("apex_fake_gloss", 0.12 if Settings.gfx["ssr"] else 0.3)
 
