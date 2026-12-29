@@ -6,6 +6,7 @@ signal joined
 signal failed(message_key: String)
 signal snapshot_received(data: PackedByteArray)
 signal race_event(event: Dictionary)
+signal debris_received(data: PackedByteArray)
 
 enum Mode { OFFLINE, HOST, CLIENT }
 
@@ -240,6 +241,14 @@ func broadcast_event(event: Dictionary) -> void:
 @rpc("authority", "reliable")
 func _event(event: Dictionary) -> void:
 	race_event.emit(event)
+
+func broadcast_debris(data: PackedByteArray) -> void:
+	if mode == Mode.HOST:
+		_debris.rpc(data)
+
+@rpc("authority", "unreliable_ordered", "call_remote", 3)
+func _debris(data: PackedByteArray) -> void:
+	debris_received.emit(data)
 
 func end_race(results: Array) -> void:
 	if mode == Mode.HOST:

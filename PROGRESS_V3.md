@@ -9,7 +9,7 @@ Pit crew stays the project's own pair (Şef Düdük + Cıvata, scripts/race/pit_
 - [x] 3. Audio rework (48 kHz, 7 bands, buses, verify_audio.py)
 - [x] 4. Gamepad bindings, menu focus, controller settings, haptics
 - [x] 5. Zone-based destructible car (detachable parts)
-- [ ] 6. TrackDebrisManager (RigidBody3D hazards, MP sync)
+- [x] 6. TrackDebrisManager (RigidBody3D hazards, MP sync)
 - [ ] 7. Contact dynamics, rollover/flip, visual polish
 - [ ] 8. Garage car customizer (saved + synced)
 - [ ] QA: all tests, screenshots, FPS check, MORNING_REPORT_V3.md, push

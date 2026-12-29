@@ -8,6 +8,7 @@ var car: FormulaCarController
 var pace := 0.93
 var _offset := 0.0
 var _stuck := 0.0
+var hazards: Array = []          # debris lying about: {id, s, lateral}
 var _reaction := 0.25
 var _go_time := 0.0
 var _think := 0.0
@@ -53,6 +54,24 @@ func _plan(cars: Array, line_d: float, limit: float, v: float) -> void:
 		elif absf(side) < 2.8:
 			_desired = clampf(car.lateral - signf(side + 0.001) * 1.6, -limit, limit) - line_d
 
+## Not every driver sees every piece in time.
+func notices(id: int) -> bool:
+	return (car.driver_index * 7 + id * 13) % 6 != 0
+
+## Steer round debris lying on the line ahead.
+func _avoid(line_d: float, limit: float, v: float) -> void:
+	var track := car.track
+	for hazard: Dictionary in hazards:
+		var gap: float = fposmod(float(hazard["s"]) - car.s + track.length * 0.5, track.length) - track.length * 0.5
+		if gap < -3.0 or gap > 25.0 + v * 0.9 or not notices(hazard["id"]):
+			continue
+		var at: float = hazard["lateral"]
+		if absf(at - (line_d + _desired)) > 2.3:
+			continue
+		# Pass on the side with more road.
+		var pass_d := at - 2.7 if at > 0.0 else at + 2.7
+		_desired = clampf(pass_d, -limit, limit) - line_d
+
 ## Pit when the tyres are finished, the car is broken or the weather has turned.
 func _strategy() -> void:
 	var wet := car.wetness
@@ -89,6 +108,7 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		_think = 0.1
 		_strategy()
 		_plan(cars, line_d, limit, v)
+		_avoid(line_d, limit, v)
 
 	var follow_speed := INF
 	for other in _nearby:

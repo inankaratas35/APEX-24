@@ -124,6 +124,19 @@ var slip_angle_front := 0.0
 var slip_angle_rear := 0.0
 var lat_accel := 0.0
 
+## Airborne or rolling after a big hit; ordinary driving is suspended until it lands.
+var air := false
+var air_pitch := 0.0
+var air_roll := 0.0
+var upside_time := 0.0          # seconds lying on its side or roof, at rest
+var roof_scrape := false        # sliding on the halo: sparks
+var launches := 0               # for tests and statistics
+var _air_vy := 0.0
+var _pitch_rate := 0.0
+var _roll_rate := 0.0
+var _upset := 0.0               # seconds of lost composure after a knock
+var _kick_steer := 0.0
+
 var _u_front := 0.0
 var _u_rear := 0.0
 var _ax := 0.0
@@ -150,6 +163,8 @@ func setup(driver: int, generator: TrackGenerator, equal_performance: bool, with
 		add_child(fx)
 
 func place(world_pos: Vector3, heading: float) -> void:
+	_end_air()
+	upside_time = 0.0
 	position = world_pos
 	yaw = heading
 	stop()
@@ -195,6 +210,90 @@ func reset_to_track() -> void:
 	var target := track.point_at(s, clampf(lateral, -2.0, 2.0))
 	place(target, track.yaw_at(s))
 
+## Throws the car: `up` m/s, nose and roll rates in rad/s, and a spin.
+func launch(up: float, pitch_rate: float, roll_rate: float, yaw_kick: float) -> void:
+	if not air:
+		air = true
+		launches += 1
+		air_pitch = _pitch
+		air_roll = _roll
+		position.y += 0.05
+	_air_vy = maxf(_air_vy, up)
+	_pitch_rate += pitch_rate
+	_roll_rate += roll_rate
+	yaw_rate = clampf(yaw_rate + yaw_kick, -5.0, 5.0)
+	upside_time = 0.0
+
+## A knock that unsettles the car: yaw and roll, a moment of less grip and a steering
+## kick-back the driver has to catch.  `yaw` + turns right, `roll` + towards the right.
+func upset(yaw: float, roll: float, seconds: float) -> void:
+	yaw_rate = clampf(yaw_rate + yaw, -4.0, 4.0)
+	_roll_v += roll
+	_upset = maxf(_upset, seconds)
+	_kick_steer = clampf(_kick_steer + yaw * 0.07, -0.12, 0.12)
+
+func unsettled() -> float:
+	return _upset
+
+func _end_air() -> void:
+	air = false
+	roof_scrape = false
+	air_pitch = 0.0
+	air_roll = 0.0
+	_air_vy = 0.0
+	_pitch_rate = 0.0
+	_roll_rate = 0.0
+	if visual != null:
+		visual.position = Vector3.ZERO
+
+## Flight, tumbling and sliding on the roof.
+func _step_air(dt: float) -> void:
+	idx = track.nearest_index(position, idx)
+	var ground := track.surface_height(position, idx)
+	_air_vy -= G * dt
+	position.y += _air_vy * dt
+	var upright := cos(air_roll) * cos(air_pitch)
+	var down := position.y <= ground
+	roof_scrape = false
+	if down:
+		position.y = ground
+		var impact := -_air_vy
+		if upright > 0.75:
+			# Back on its wheels: settle and carry on, shaken.
+			_heave = ground
+			_heave_v = -minf(impact, 4.0) * 0.3
+			var lean := wrapf(air_roll, -PI, PI)
+			var nose := wrapf(air_pitch, -PI, PI)
+			_end_air()
+			_roll = clampf(lean, -0.25, 0.25)
+			_pitch = clampf(nose, -0.2, 0.2)
+			_upset = 0.6
+			if impact > 3.0:
+				impacted.emit(impact, Vector2(0.0, 0.1))
+			return
+		# On its side or roof: scraping along until it stops.
+		roof_scrape = speed() > 4.0
+		_air_vy = impact * 0.2 if impact > 3.0 else 0.0
+		var slow := move_toward(speed(), 0.0, 11.0 * dt)
+		if speed() > 0.01:
+			set_velocity(velocity().normalized() * slow)
+		yaw_rate = move_toward(yaw_rate, 0.0, 2.5 * dt)
+		# It rolls on to whichever resting attitude is nearest: roof, side or wheels.
+		var rest := roundf(air_roll / (PI * 0.5)) * PI * 0.5
+		_roll_rate = lerpf(_roll_rate, (rest - air_roll) * 6.0, minf(dt * 5.0, 1.0))
+		_pitch_rate = lerpf(_pitch_rate, -wrapf(air_pitch, -PI, PI) * 6.0, minf(dt * 6.0, 1.0))
+		upside_time = upside_time + dt if speed() < 1.5 and absf(_roll_rate) < 0.4 else 0.0
+	air_pitch += _pitch_rate * dt
+	air_roll += _roll_rate * dt
+	yaw = wrapf(yaw - yaw_rate * dt, -PI, PI)
+	var move := velocity()
+	position.x += move.x * dt
+	position.z += move.z * dt
+	set_velocity(move * (1.0 - 0.06 * dt))
+	_handle_walls()
+	s = track.progress_of(position, idx)
+	lateral = track.lateral(position, idx)
+
 func forward() -> Vector3:
 	return Vector3(-sin(yaw), 0.0, -cos(yaw))
 
@@ -236,6 +335,13 @@ static func driver_angle(input: float, v: float, wet: float = 0.0) -> float:
 func step(dt: float) -> void:
 	wall_hit = 0.0
 	damage.tick(dt)
+	_upset = maxf(_upset - dt, 0.0)
+	_kick_steer = move_toward(_kick_steer, 0.0, dt * 0.25)
+	if air:
+		drs_open = false
+		_step_air(dt)
+		_apply_transform()
+		return
 	if drs_request and not drs_broken and track.in_drs_zone(s) and brake < 0.1 and vx > 20.0:
 		drs_open = true
 	if brake > 0.1 or drs_broken or not track.in_drs_zone(s):
@@ -278,6 +384,8 @@ func _substep(dt: float) -> void:
 	var load_r := maxf(static_r + downforce * (1.0 - AERO_FRONT) * downforce_rear + transfer, static_r * 0.55)
 
 	var mu := MU * perf * tyres.grip(wetness)
+	if _upset > 0.0:
+		mu *= 0.82
 	if off_track:
 		mu *= 0.62
 	elif on_kerb:
@@ -295,7 +403,7 @@ func _substep(dt: float) -> void:
 		command = wanted * (1.0 + minf(absf(rear_slide) * 3.0, 1.0))
 	if stability_assist and v > 10.0 and vx > 0.0 and absf(rear_slide) > 0.07:
 		command += signf(rear_slide) * minf((absf(rear_slide) - 0.07) * 0.8, 0.16)
-	command += steer_pull * lock * clampf(v / 30.0, 0.0, 1.0)
+	command += steer_pull * lock * clampf(v / 30.0, 0.0, 1.0) + _kick_steer
 	var reach := 0.4 if direct_steer else MAX_LOCK + 0.04
 	steer = move_toward(steer, clampf(command, -reach, reach), dt * (2.2 if direct_steer else 7.0))
 
@@ -391,7 +499,8 @@ func _substep(dt: float) -> void:
 		var over := absf(yaw_rate) > absf(target) + 0.02 or signf(yaw_rate) != signf(target)
 		# A person's sharper steering needs firmer catching once the nose overshoots.
 		var catch := 19000.0 if direct_steer else 42000.0
-		moment += clampf((target - yaw_rate) * (catch if over else gain), -18000.0, 18000.0)
+		# Just after a knock the assist is slow to react: the driver has to catch it.
+		moment += clampf((target - yaw_rate) * (catch if over else gain), -18000.0, 18000.0) * (0.3 if _upset > 0.0 else 1.0)
 
 	var was_forward := vx > 0.0
 	vx += (ax + vy * yaw_rate) * dt
@@ -515,6 +624,13 @@ func _update_gearbox(dt: float) -> void:
 
 ## Pitch and roll come from the suspension, so slope and banking are already included.
 func _apply_transform() -> void:
+	if air:
+		rotation = Vector3(air_pitch, yaw, air_roll)
+		if visual != null:
+			# Tumble about the middle of the car, not the point between its wheels.
+			var turn := Basis.from_euler(Vector3(air_pitch, 0.0, air_roll))
+			visual.position = turn.inverse() * Vector3(0.0, 0.45, 0.0) - Vector3(0.0, 0.45, 0.0)
+		return
 	rotation = Vector3(clampf(_pitch, -0.3, 0.3), yaw, clampf(_roll, -0.3, 0.3))
 
 func update_visuals(delta: float, led_on: bool, near: bool) -> void:

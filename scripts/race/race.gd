@@ -13,6 +13,9 @@ var peers: Array[int] = []
 var local_index := 0
 var rig: CameraRig
 var audio: RaceAudio
+var track_debris: TrackDebrisManager
+var _debris_clock := 0.0
+var _debris_packets := 0
 var driver_input: DriverInput
 var weather_fx: WeatherFx
 var debris: DebrisPool
@@ -110,6 +113,14 @@ func _ready() -> void:
 	director.race_started.connect(_on_go)
 	director.car_finished.connect(_on_car_finished)
 
+	track_debris = TrackDebrisManager.new()
+	add_child(track_debris)
+	track_debris.setup(track, authority)
+	track_debris.struck.connect(_on_debris_hit)
+	track_debris.removed.connect(func(slot: int) -> void:
+		if authority and Net.is_active():
+			Net.broadcast_event({"type": "debris_gone", "slot": slot}))
+
 	driver_input = DriverInput.new()
 	add_child(driver_input)
 	rig = CameraRig.new()
@@ -133,6 +144,7 @@ func _ready() -> void:
 
 	if Net.is_active():
 		Net.snapshot_received.connect(_on_snapshot)
+		Net.debris_received.connect(track_debris.apply_states)
 		Net.race_event.connect(_on_race_event)
 		Net.report_loaded()
 	else:
@@ -174,6 +186,10 @@ func _on_damage(lost: float, car: FormulaCarController) -> void:
 
 ## A part has just been torn off a car.
 func _on_detached(zone: int, car: FormulaCarController) -> void:
+	if authority and track_debris != null:
+		var event := track_debris.spawn(zone, car)
+		if Net.is_active():
+			Net.broadcast_event(event)
 	var at := car.position + Vector3.UP * 0.4 + car.forward() * (1.8 if zone <= DamageModel.Zone.NOSE else -0.4)
 	if debris != null:
 		debris.shatter(at, car.velocity(), 14)
@@ -182,6 +198,39 @@ func _on_detached(zone: int, car: FormulaCarController) -> void:
 		# A layered crunch: the blow and the carbon giving way.
 		audio.play("crash_heavy", -3.0, 1.15)
 		audio.play("crash_light", -2.0, 0.72)
+
+## A car has run into a piece of another one.
+func _on_debris_hit(car: FormulaCarController, slot: int, closing: float) -> void:
+	if closing < 4.0:
+		return
+	var piece: Dictionary = track_debris.slots[slot]
+	var big: bool = piece["big"]
+	var right := signf((track_debris.position_of(slot) - car.position).dot(car.side()) + 0.001)
+	var weight := 1.0 if big else 0.6
+	car.damage.wear(DamageModel.Zone.FRONT_WING_R if right > 0.0 else DamageModel.Zone.FRONT_WING_L, 0.005 * closing * weight, damage_mode)
+	car.damage.wear(DamageModel.Zone.FLOOR, 0.003 * closing * weight, damage_mode)
+	if big and closing > 35.0:
+		car.damage.wear(DamageModel.Zone.WHEEL_FR if right > 0.0 else DamageModel.Zone.WHEEL_FL, 0.004 * closing, damage_mode)
+	car.tyres.wear = minf(car.tyres.wear + 0.0012 * closing, 1.0)
+	car.upset(-right * 0.012 * closing * weight, -right * 0.02 * closing * weight, 0.5)
+	car.vx *= 1.0 - (0.06 if big else 0.02)
+	if big and closing >= TrackDebrisManager.LAUNCH_SPEED:
+		var extra := (closing - TrackDebrisManager.LAUNCH_SPEED) * 0.06
+		# Nose up, a spin or a flip, depending on how it was caught.
+		match (slot + car.driver_index) % 3:
+			0: car.launch(3.5 + extra, 1.6, -right * 0.5, -right * 0.6)
+			1: car.launch(2.0 + extra, 0.4, -right * 0.8, -right * 3.2)
+			_: car.launch(5.0 + extra, 0.8, -right * 4.5, -right * 1.0)
+	_impact_effects(car, closing)
+
+## Sound, sparks and rumble for a knock on one car.
+func _impact_effects(car: FormulaCarController, closing: float) -> void:
+	if car == local_car():
+		if audio != null:
+			audio.impact(closing)
+		driver_input.bump(closing)
+	if debris != null:
+		debris.spark(car.position + car.forward() * 2.0 + Vector3.UP * 0.2, car.yaw)
 
 func local_car() -> FormulaCarController:
 	return cars[local_index]
@@ -302,6 +351,23 @@ func _step_authority(delta: float, racing: bool) -> void:
 	ghosts.update(cars, delta, racing, director.race_time)
 	if racing:
 		_collide(range(cars.size()), true)
+	_step_debris(delta)
+
+func _step_debris(delta: float) -> void:
+	track_debris.step(delta, cars)
+	var lying: Array = track_debris.hazards() if track_debris.active_count() > 0 else []
+	for ai in ais:
+		if ai != null:
+			ai.hazards = lying
+	if Net.is_active():
+		_debris_clock += delta
+		if _debris_clock >= 1.0 / 15.0:
+			_debris_clock = 0.0
+			_debris_packets += 1
+			# Once a second resting pieces are sent as well, in case their last move was lost.
+			var moving := track_debris.states(_debris_packets % 15 == 0)
+			if not moving.is_empty():
+				Net.broadcast_debris(moving)
 
 func _apply_input(car: FormulaCarController, input: Dictionary) -> void:
 	car.throttle = input["throttle"]
@@ -331,6 +397,7 @@ func _step_client(delta: float, racing: bool) -> void:
 			_apply_remote(cars[i], state, delta)
 	if racing:
 		_collide([local_index], false)
+	track_debris.step(delta, cars)
 
 func _apply_remote(car: FormulaCarController, state: Dictionary, delta: float) -> void:
 	car.position = state["pos"]
@@ -371,7 +438,7 @@ func _collide(active: Array, both: bool) -> void:
 				continue
 			var b: FormulaCarController = cars[b_index]
 			# Cars in the pit lane pass through each other.
-			if a.ghost or b.ghost or a.merging or b.merging or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE:
+			if a.air or b.air or a.ghost or b.ghost or a.merging or b.merging or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE:
 				continue
 			if a.position.distance_squared_to(b.position) > 36.0 or absf(a.position.y - b.position.y) > 2.0:
 				continue
@@ -489,6 +556,14 @@ func _on_race_event(event: Dictionary) -> void:
 		"go":
 			if not authority:
 				director.start_racing()
+		"debris":
+			if not authority:
+				for car in cars:
+					if car.driver_index == int(event["car"]):
+						track_debris.place(event, car)
+		"debris_gone":
+			if not authority:
+				track_debris.remove(int(event["slot"]))
 		"finish":
 			if not authority:
 				var d: Dictionary = director.info[event["car"]]
