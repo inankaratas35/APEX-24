@@ -19,21 +19,23 @@ Or from a terminal: `godot --path .`
 |---|---|---|
 | Throttle / brake (hold brake when stopped to reverse) | W / S or Up / Down | RT / LT |
 | Steer | A / D or Left / Right | Left stick |
-| DRS (inside DRS zones) | Space | X |
-| ERS boost | Shift | A |
-| Camera (chase / T-cam / cockpit) | C | Y |
+| DRS (inside DRS zones) | Space | A |
+| ERS boost | Shift | B |
+| Camera (chase / T-cam / cockpit) | C | X |
 | Look back | X | LB or right stick click |
-| Box box (request a pit stop) | B | D-pad up |
-| Next tyre compound | Q / E | D-pad left / right |
+| **BOX BOX** (call or cancel a pit stop) | B | Y or D-pad right |
+| Pit strategy panel | P | RB |
+| Next tyre compound | Q / E | D-pad left |
 | Toggle damage repair | V | D-pad down |
 | Manual pit limiter | L | Left stick click |
 | Timing tower | T | Back |
-| Reset to track | R | B |
+| Reset to track | R | D-pad up |
 | Pause | Esc | Start |
 
-Steering sensitivity, the racing line (full / corners only / off), the upcoming-corner arrow, driving
-assists (traction control, stability, ABS, automatic pit limiter, pit lane steering) and vibration are
-in **Settings > Driving**. The starting tyre and ghost mode are chosen in race setup.
+Menus work entirely from the gamepad (A confirms, B goes back, LB / RB switch settings pages). Stick
+deadzone, steering sensitivity, vibration and a layout for pads without analogue triggers are in
+**Settings > Controller**. The racing line (full / corners only / off), the upcoming-corner arrow and the
+driving assists are in **Settings > Driving**. The starting tyre and ghost mode are chosen in race setup.
 
 ## Finding your way
 
@@ -41,8 +43,9 @@ in **Settings > Driving**. The starting tyre and ghost mode are chosen in race s
   comes earlier when you arrive too fast.
 - **Corners:** chevron walls on the outside of every turn, 150 / 100 / 50 m braking boards before the
   heavy ones, and a HUD arrow with the distance.
-- **Pit lane:** boards at 200 m and 100 m, paint on the road, a lit **PIT STOP** arch over the entry,
-  a beacon over your stall and the lane on the minimap.
+- **Pit lane:** boards at 200 m and 100 m, painted entry lines, a **PIT ENTRY** board over the lane,
+  a beacon over your stall and the lane on the minimap. Call **BOX BOX** and the racing line is replaced
+  by a cyan guide from 300 m out, through the entry, down to 80 km/h and into your box.
 
 ## Race systems
 
@@ -95,6 +98,7 @@ godot --headless --path . res://tools/guide_test.tscn              # corner and 
 godot --headless --path . res://tools/damage_test.tscn
 godot --headless --path . res://tools/pit_test.tscn                # full pit cycle on every track
 godot --headless --path . res://tools/ghost_test.tscn
+godot --headless --path . res://tools/pad_test.tscn
 godot --headless --path . res://tools/net_test.tscn -- host 2      # plus two "-- client" processes
 godot --path . res://tools/bench.tscn                              # FPS on every preset
 ```

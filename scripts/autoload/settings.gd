@@ -40,6 +40,8 @@ var traction := 2            # 0 off, 1 medium, 2 full
 var stability := true
 var abs_on := true
 var vibration := true
+var pad_deadzone := 0.08          # left stick, 0 .. 0.3
+var pad_face_drive := false       # A/X drive the car, for pads without analogue triggers
 var steer_sensitivity := 1.0     # 0.5 .. 1.5
 var racing_line := 0             # RacingLineRenderer.Mode: full, corners only, off
 var turn_icon := true
@@ -54,6 +56,9 @@ func _ready() -> void:
 
 ## Driving aids as shipped, in memory only: tests must not depend on the saved file.
 func use_default_assists() -> void:
+	pad_deadzone = 0.08
+	pad_face_drive = false
+	apply_pad_layout()
 	traction = 2
 	stability = true
 	abs_on = true
@@ -92,6 +97,9 @@ func load_settings() -> void:
 	stability = bool(c.get_value("assists", "stability", stability))
 	abs_on = bool(c.get_value("assists", "abs", abs_on))
 	vibration = bool(c.get_value("assists", "vibration", vibration))
+	pad_deadzone = clampf(float(c.get_value("pad", "deadzone", pad_deadzone)), 0.0, 0.3)
+	pad_face_drive = bool(c.get_value("pad", "face_drive", pad_face_drive))
+	apply_pad_layout()
 	pit_limiter_auto = bool(c.get_value("assists", "pit_limiter", pit_limiter_auto))
 	pit_assist = bool(c.get_value("assists", "pit_assist", pit_assist))
 	steer_sensitivity = clampf(float(c.get_value("assists", "steer_sensitivity", steer_sensitivity)), 0.5, 1.5)
@@ -124,6 +132,8 @@ func save_settings() -> void:
 	c.set_value("assists", "stability", stability)
 	c.set_value("assists", "abs", abs_on)
 	c.set_value("assists", "vibration", vibration)
+	c.set_value("pad", "deadzone", pad_deadzone)
+	c.set_value("pad", "face_drive", pad_face_drive)
 	c.set_value("assists", "pit_limiter", pit_limiter_auto)
 	c.set_value("assists", "pit_assist", pit_assist)
 	c.set_value("assists", "steer_sensitivity", steer_sensitivity)
@@ -166,19 +176,52 @@ func _setup_input() -> void:
 	_action("pad_brake", [], [], JOY_AXIS_TRIGGER_LEFT, 1.0)
 	_action("pad_left", [], [], JOY_AXIS_LEFT_X, -1.0)
 	_action("pad_right", [], [], JOY_AXIS_LEFT_X, 1.0)
-	_action("drs", [KEY_SPACE], [JOY_BUTTON_A])
-	_action("ers", [KEY_SHIFT], [JOY_BUTTON_B])
-	_action("camera", [KEY_C], [JOY_BUTTON_X])
-	_action("look_back", [KEY_X], [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_STICK])
+	_action("drs", [KEY_SPACE], [])
+	_action("ers", [KEY_SHIFT], [])
+	_action("camera", [KEY_C], [])
+	_action("look_back", [KEY_X], [])
 	_action("tower", [KEY_T], [JOY_BUTTON_BACK])
 	_action("reset_car", [KEY_R], [JOY_BUTTON_DPAD_UP])
 	_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
-	_action("pit_request", [KEY_B], [JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT])
-	_action("pit_menu", [KEY_P], [JOY_BUTTON_RIGHT_SHOULDER])
+	_action("pit_request", [KEY_B], [])
+	_action("pit_menu", [KEY_P], [])
 	_action("pit_repair", [KEY_V], [JOY_BUTTON_DPAD_DOWN])
 	_action("pit_prev", [KEY_Q], [])
 	_action("pit_next", [KEY_E], [JOY_BUTTON_DPAD_LEFT])
 	_action("pit_limiter", [KEY_L], [JOY_BUTTON_LEFT_STICK])
+
+	# Menus: A confirms, B goes back.
+	_add_buttons("ui_accept", [JOY_BUTTON_A])
+	_add_buttons("ui_cancel", [JOY_BUTTON_B])
+	apply_pad_layout()
+
+## Which gamepad button does what for the actions the layout option moves around.
+func pad_layout() -> Dictionary:
+	if pad_face_drive:
+		return {"drs": [JOY_BUTTON_Y], "ers": [JOY_BUTTON_B], "camera": [JOY_BUTTON_RIGHT_SHOULDER],
+			"look_back": [JOY_BUTTON_LEFT_SHOULDER], "pit_menu": [JOY_BUTTON_BACK], "tower": [],
+			"pit_request": [JOY_BUTTON_DPAD_RIGHT], "throttle": [JOY_BUTTON_A], "brake": [JOY_BUTTON_X]}
+	return {"drs": [JOY_BUTTON_A], "ers": [JOY_BUTTON_B], "camera": [JOY_BUTTON_X],
+		"look_back": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_STICK], "pit_menu": [JOY_BUTTON_RIGHT_SHOULDER],
+		"tower": [JOY_BUTTON_BACK], "pit_request": [JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT], "throttle": [], "brake": []}
+
+func apply_pad_layout() -> void:
+	var layout := pad_layout()
+	for action in layout:
+		if not InputMap.has_action(action):
+			continue
+		for event in InputMap.action_get_events(action):
+			if event is InputEventJoypadButton:
+				InputMap.action_erase_event(action, event)
+		_add_buttons(action, layout[action])
+
+func _add_buttons(action: String, buttons: Array) -> void:
+	for b in buttons:
+		var j := InputEventJoypadButton.new()
+		j.button_index = b
+		j.device = -1
+		if not InputMap.action_has_event(action, j):
+			InputMap.action_add_event(action, j)
 
 func _action(action: String, keys: Array, buttons: Array, axis: int = -1, axis_value: float = 0.0) -> void:
 	if InputMap.has_action(action):

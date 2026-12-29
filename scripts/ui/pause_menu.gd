@@ -26,7 +26,8 @@ func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
-	_root.add_child(PadFocus.new())
+	var pad := PadFocus.new()
+	_root.add_child(pad)
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.55)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -40,9 +41,13 @@ func _build() -> void:
 	var resume := UiKit.button(Loc.t("resume"), toggle, 360, true)
 	v.add_child(resume)
 	resume.grab_focus.call_deferred()
+	PadFocus.wire_column.call_deferred(v)
 	if not Net.is_active():
 		v.add_child(UiKit.button(Loc.t("restart"), func() -> void: GameState.goto("race"), 360))
 	v.add_child(UiKit.button(Loc.t("settings"), func() -> void: _root.add_child(SettingsPanel.new()), 360))
+	pad.back = func() -> void:
+		if visible:
+			toggle()
 	v.add_child(UiKit.button(Loc.t("main_menu"), func() -> void:
 		Net.leave()
 		GameState.goto("menu"), 360))

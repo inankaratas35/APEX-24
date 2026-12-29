@@ -25,4 +25,7 @@ func _ready() -> void:
 	v.add_child(UiKit.button(Loc.t("start"), func() -> void: GameState.start_solo(Settings.driver_index), 360, true))
 	v.add_child(UiKit.button(Loc.t("back"), func() -> void: GameState.goto("menu"), 360))
 	v.add_child(UiKit.note(Loc.t("controls"), 480, 12))
+	(root.get_node("Pad") as PadFocus).back = func() -> void: GameState.goto("menu")
+	PadFocus.wire_column.call_deferred(panel)
+	PadFocus.focus_first.call_deferred(panel)
 	UiKit.place(panel, Control.PRESET_CENTER_LEFT, 40)

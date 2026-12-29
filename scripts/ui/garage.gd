@@ -37,6 +37,8 @@ func _ready() -> void:
 	_root.add_child(back)
 	UiKit.place(back, Control.PRESET_BOTTOM_RIGHT, 24)
 	_select(_current)
+	(_root.get_node("Pad") as PadFocus).back = func() -> void: GameState.goto("menu")
+	(grid.get_child(_current) as Button).grab_focus.call_deferred()
 
 func _select(index: int) -> void:
 	_current = index

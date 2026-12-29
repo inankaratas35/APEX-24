@@ -92,7 +92,9 @@ static func screen(parent: Node) -> Control:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
-	root.add_child(PadFocus.new())
+	var pad := PadFocus.new()
+	pad.name = "Pad"
+	root.add_child(pad)
 	return root
 
 static func place(control: Control, preset: Control.LayoutPreset, margin: int = 24) -> void:

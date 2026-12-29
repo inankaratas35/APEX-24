@@ -10,6 +10,7 @@ var _gear: Label
 var _leds: Array[ColorRect] = []
 var _ers: ProgressBar
 var _drs: Label
+var _box_hint: Label
 var _tower: PanelContainer
 var _tower_rows: Array[Label] = []
 var _map: Minimap
@@ -74,6 +75,8 @@ func setup(race_node: Node) -> void:
 	_tyre = TyreWidget.new()
 	_tyre.setup(race.local_car())
 	rv.add_child(_tyre)
+	_box_hint = UiKit.label("", 14, Color(1.0, 0.82, 0.1))
+	rv.add_child(_box_hint)
 	root.add_child(right)
 	UiKit.place(right, Control.PRESET_BOTTOM_RIGHT, 22)
 
@@ -129,6 +132,14 @@ func setup(race_node: Node) -> void:
 	show_banner(String(race.track.data["name"]), 4.0)
 	race.director.lap_completed.connect(_on_lap)
 
+## Short name of the gamepad button bound to an action.
+static func pad_key(action: String) -> String:
+	const NAMES := {JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y", JOY_BUTTON_BACK: "BACK",
+		JOY_BUTTON_LEFT_SHOULDER: "LB", JOY_BUTTON_RIGHT_SHOULDER: "RB", JOY_BUTTON_DPAD_RIGHT: "D-Pad →"}
+	for button: int in Settings.pad_layout().get(action, []):
+		return NAMES.get(button, "?")
+	return "-"
+
 func crew_says(text: String, seconds: float) -> void:
 	_pit.say(text, seconds)
 
@@ -179,6 +190,8 @@ func refresh(delta: float) -> void:
 	for i in 15:
 		var on := Color(0.1, 1.0, 0.3) if i < 5 else (Color(1.0, 0.1, 0.1) if i < 10 else Color(0.35, 0.35, 1.0))
 		_leds[i].color = on if i < lit else Color(0.12, 0.13, 0.16)
+	var pad: bool = race.driver_input.using_pad
+	_box_hint.text = "[%s] BOX BOX   [%s] %s" % [pad_key("pit_request") if pad else "B", pad_key("pit_menu") if pad else "P", Loc.t("pit_title")]
 	_damage.refresh(delta)
 	_pit.refresh(delta)
 	_turn.refresh()

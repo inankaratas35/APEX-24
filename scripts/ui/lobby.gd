@@ -29,12 +29,22 @@ func _on_failed(key: String) -> void:
 	_rebuild()
 
 func _rebuild() -> void:
+	# The room is rebuilt whenever anyone changes something: keep the player's place.
+	var owner := get_viewport().gui_get_focus_owner()
+	var place := PadFocus.focusables(_content).find(owner) if owner != null else 0
+	_restore_focus.call_deferred(maxi(place, 0))
+	(_root.get_node("Pad") as PadFocus).back = _back
 	for c in _content.get_children():
 		c.queue_free()
 	if Net.is_active() and not Net.players.is_empty():
 		_build_room()
 	else:
 		_build_entry()
+
+func _restore_focus(place: int) -> void:
+	var list := PadFocus.focusables(_content)
+	if not list.is_empty():
+		list[mini(place, list.size() - 1)].grab_focus()
 
 func _build_entry() -> void:
 	var panel := UiKit.panel(26)

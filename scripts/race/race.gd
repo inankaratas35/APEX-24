@@ -157,8 +157,10 @@ func _on_car_contact(a: FormulaCarController, b: FormulaCarController, n: Vector
 		a.hit_timer = 1.5
 		b.hit_timer = 1.5
 	var me := local_car()
-	if (a == me or b == me) and audio != null:
-		audio.impact(closing)
+	if a == me or b == me:
+		if audio != null:
+			audio.impact(closing)
+		driver_input.bump(closing)
 	if debris != null and closing > 3.0:
 		debris.spark((a.position + b.position) * 0.5 + Vector3.UP * 0.4, a.yaw)
 	if authority:

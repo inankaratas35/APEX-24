@@ -47,6 +47,7 @@ func _build() -> void:
 	_download = UiKit.button(Loc.t("download"), func() -> void: OS.shell_open(_url), 140)
 	_download.visible = false
 	footer.add_child(_download)
+	footer.add_child(PadStatus.new(18))
 	_root.add_child(footer)
 	UiKit.place(footer, Control.PRESET_BOTTOM_LEFT, 20)
 

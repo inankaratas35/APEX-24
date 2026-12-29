@@ -57,5 +57,6 @@ func _ready() -> void:
 		Net.leave()
 		GameState.goto("menu"), 200))
 	v.add_child(buttons)
+	PadFocus.focus_first.call_deferred(buttons)
 	root.add_child(panel)
 	UiKit.place(panel, Control.PRESET_CENTER_RIGHT, 16)
