@@ -11,6 +11,8 @@ var _stuck := 0.0
 var _reaction := 0.25
 var _go_time := 0.0
 var _think := 0.0
+var _nearby: Array = []          # cars close enough to matter, refreshed at 10 Hz
+var _desired := 0.0              # overtaking offset, chosen at 10 Hz
 var _dry_choice: int = TireSet.Compound.MEDIUM
 
 func _init(target: FormulaCarController, difficulty: int) -> void:
@@ -18,6 +20,7 @@ func _init(target: FormulaCarController, difficulty: int) -> void:
 	var skill := float(RosterData.driver(car.driver_index)["skill"])
 	pace = PACE[clampi(difficulty, 0, 2)] * (1.0 - (1.0 - skill) * 0.8)
 	car.pit_computer = true
+	car.substeps = 2
 	_reaction = 0.12 + fposmod(car.driver_index * 0.137, 0.3)
 	_dry_choice = [TireSet.Compound.SOFT, TireSet.Compound.MEDIUM, TireSet.Compound.MEDIUM, TireSet.Compound.HARD][car.driver_index % 4]
 	# Spread the strategy checks so all cars do not think on the same frame.
@@ -25,6 +28,29 @@ func _init(target: FormulaCarController, difficulty: int) -> void:
 
 func dry_choice() -> int:
 	return _dry_choice
+
+## Which cars are close, and whether to move over for one of them.
+func _plan(cars: Array, line_d: float, limit: float, v: float) -> void:
+	var track := car.track
+	_nearby.clear()
+	_desired = 0.0
+	for other in cars:
+		if other == car:
+			continue
+		var gap: float = fposmod(other.s - car.s + track.length * 0.5, track.length) - track.length * 0.5
+		if gap < -10.0 or gap > 45.0:
+			continue
+		_nearby.append(other)
+		if gap < -6.0 or gap > 32.0:
+			continue
+		var side: float = other.lateral - car.lateral
+		if gap > 4.0:
+			# Closing on the car ahead: move to the freer side.
+			if absf(other.lateral - (line_d + _offset)) < 2.4 and other.speed() < v + 6.0:
+				var pass_d: float = other.lateral - 2.9 if other.lateral > 0.0 else other.lateral + 2.9
+				_desired = clampf(pass_d, -limit, limit) - line_d
+		elif absf(side) < 2.8:
+			_desired = clampf(car.lateral - signf(side + 0.001) * 1.6, -limit, limit) - line_d
 
 ## Pit when the tyres are finished, the car is broken or the weather has turned.
 func _strategy() -> void:
@@ -51,41 +77,31 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		# The pit system is driving.
 		_stuck = 0.0
 		return
-	_think -= dt
-	if _think <= 0.0:
-		_think = 0.1
-		_strategy()
 	var v := car.speed()
 	var look := 8.0 + v * 0.30
 	var ahead_i := track.index_at(car.s + look)
 	var line_d := track.line[ahead_i]
-	var desired := 0.0
-	var follow_speed := INF
 	var limit := track.half_width - 1.15
+	_think -= dt
+	if _think <= 0.0:
+		# Strategy and overtaking are decided at 10 Hz; braking and steering stay at 60.
+		_think = 0.1
+		_strategy()
+		_plan(cars, line_d, limit, v)
 
-	for other in cars:
-		if other == car:
-			continue
+	var follow_speed := INF
+	for other in _nearby:
 		var gap: float = fposmod(other.s - car.s + track.length * 0.5, track.length) - track.length * 0.5
-		if gap < -6.0 or gap > 32.0:
-			continue
 		var side: float = other.lateral - car.lateral
 		# Never arrive faster than the car directly ahead can be slowed to.
 		# A stranded ghost can be driven straight through.
-		if gap > 0.0 and absf(side) < 2.1 and not (other.ghost and other.speed() < 12.0):
+		if gap > 0.0 and gap < 36.0 and absf(side) < 2.1 and not (other.ghost and other.speed() < 12.0):
 			# A ghost opens up the gap it needs to turn solid again.
 			var keep := 8.2 if car.ghost else 6.5
 			var room := maxf(gap - keep, 0.0)
 			follow_speed = minf(follow_speed, sqrt(other.speed() * other.speed() + 2.0 * 11.0 * room) - (2.0 if gap < keep else 0.0))
-		if gap > 4.0:
-			# Closing on the car ahead: move to the freer side.
-			if absf(other.lateral - (line_d + _offset)) < 2.4 and other.speed() < v + 6.0:
-				var pass_d: float = other.lateral - 2.9 if other.lateral > 0.0 else other.lateral + 2.9
-				desired = clampf(pass_d, -limit, limit) - line_d
-		elif absf(side) < 2.8:
-			desired = clampf(car.lateral - signf(side + 0.001) * 1.6, -limit, limit) - line_d
 
-	_offset = move_toward(_offset, desired, dt * 4.5)
+	_offset = move_toward(_offset, _desired, dt * 4.5)
 	var target_d := clampf(line_d + _offset, -limit, limit)
 	var pit_distance := -1.0
 	if car.pit_request:

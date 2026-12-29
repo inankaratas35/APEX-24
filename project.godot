@@ -41,3 +41,11 @@ apex_wetness={
 "type": "float",
 "value": 0.0
 }
+apex_fake_gloss={
+"type": "float",
+"value": 1.0
+}
+apex_sky={
+"type": "vec3",
+"value": Vector3(0.5, 0.57, 0.64)
+}

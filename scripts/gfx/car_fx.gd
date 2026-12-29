@@ -27,6 +27,7 @@ func update_fx(speed: float, wetness: float, on_kerb: bool, lockup: bool, near: 
 	engine_smoke.emitting = engine_damaged
 	var spraying := near and wetness > 0.15 and speed > 8.0
 	spray.emitting = spraying
+	spray.visible = spraying
 	if spraying:
 		spray.amount_ratio = clampf(wetness * speed / 60.0, 0.1, 1.0)
 	sparks.emitting = near and speed > 45.0 and on_kerb and wetness < 0.6

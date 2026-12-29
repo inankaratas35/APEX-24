@@ -114,6 +114,10 @@ func _ready() -> void:
 	hud.setup(self)
 	pause_menu = PAUSE.new()
 	add_child(pause_menu)
+	if visuals:
+		var warm := Prewarm.new()
+		add_child(warm)
+		warm.setup(rig.camera, debris)
 
 	if Net.is_active():
 		Net.snapshot_received.connect(_on_snapshot)
@@ -517,9 +521,13 @@ func _process(delta: float) -> void:
 	driver_input.feedback(me, delta)
 	var cam := rig.camera.global_position
 	var raining := env.wetness > 0.2 or env.night > 0.5
+	# Spray and sparks are only simulated for cars the camera can see and that are close.
+	var view := -rig.camera.global_transform.basis.z
+	var reach := 120.0 * float(Settings.gfx["draw"])
 	for i in cars.size():
 		var car: FormulaCarController = cars[i]
-		var near: bool = car.global_position.distance_squared_to(cam) < 14400.0
+		var to := car.global_position - cam
+		var near: bool = i == local_index or (to.length_squared() < reach * reach and to.dot(view) > -6.0)
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
 		_present_pit(i, car)
 	_pulse_pit_box()

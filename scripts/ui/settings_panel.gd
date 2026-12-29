@@ -29,7 +29,7 @@ func _build() -> void:
 	panel.add_child(v)
 	v.add_child(UiKit.label(Loc.t("settings"), 32))
 	var tabs := TabContainer.new()
-	tabs.custom_minimum_size = Vector2(640, 560)
+	tabs.custom_minimum_size = Vector2(640, 640)
 	v.add_child(tabs)
 	_graphics_tab(_page(tabs, "tab_graphics"))
 	_driving_tab(_page(tabs, "tab_driving"))
@@ -47,20 +47,32 @@ func _page(tabs: TabContainer, key: String) -> VBoxContainer:
 		margin.add_theme_constant_override("margin_" + side, 14)
 	tabs.add_child(margin)
 	tabs.set_tab_title(tabs.get_tab_count() - 1, Loc.t(key))
-	var v := UiKit.vbox(8)
+	var v := UiKit.vbox(6)
 	margin.add_child(v)
 	return v
 
 func _graphics_tab(v: VBoxContainer) -> void:
-	var presets := [Loc.t("low"), Loc.t("medium"), Loc.t("high"), Loc.t("ultra")]
+	var presets := [Loc.t("potato"), Loc.t("low"), Loc.t("medium"), Loc.t("high"), Loc.t("ultra")]
 	v.add_child(UiKit.row(Loc.t("graphics"), UiKit.option(presets, Settings.preset, func(i: int) -> void:
 		Settings.set_preset(i)
 		_build())))
-	for key in ["ssr", "sdfgi", "motion_blur"]:
+	var scales := [0.5, 0.6, 0.67, 0.75, 0.85, 1.0]
+	_choice(v, "render_scale", scales, scales.map(func(s: float) -> String: return "%d%%" % int(round(s * 100.0))))
+	for key in ["fsr", "ssr", "sdfgi", "motion_blur"]:
 		v.add_child(UiKit.row(Loc.t(key), UiKit.toggle(Settings.gfx[key], func(on: bool) -> void: Settings.set_gfx(key, on))))
-	_choice(v, "trees", [6000, 12000, 22000, 32000])
-	_choice(v, "shadows", [0, 1, 2, 3], presets)
-	_choice(v, "clouds", [8, 16, 28, 48])
+	_choice(v, "msaa", [0, 1, 2], [Loc.t("off"), "2x", "4x"])
+	_choice(v, "trees", [1600, 4000, 9000, 16000, 24000])
+	_choice(v, "shadows", [0, 1, 2, 3, 4], [Loc.t("off"), Loc.t("low"), Loc.t("medium"), Loc.t("high"), Loc.t("ultra")])
+	_choice(v, "clouds", [0, 10, 18, 28, 48], [Loc.t("painted_sky"), "10", "18", "28", "48"])
+	v.add_child(UiKit.row(Loc.t("vsync"), UiKit.toggle(Settings.vsync, func(on: bool) -> void:
+		Settings.vsync = on
+		Settings.apply_frame_limits()
+		Settings.save_settings())))
+	var caps: Array = Settings.FPS_CAPS.map(func(c: int) -> String: return Loc.t("unlimited") if c == 0 else str(c))
+	v.add_child(UiKit.row(Loc.t("fps_cap"), UiKit.option(caps, maxi(Settings.FPS_CAPS.find(Settings.fps_cap), 0), func(i: int) -> void:
+		Settings.fps_cap = Settings.FPS_CAPS[i]
+		Settings.apply_frame_limits()
+		Settings.save_settings())))
 	v.add_child(UiKit.row(Loc.t("fullscreen"), UiKit.toggle(Settings.fullscreen, func(on: bool) -> void:
 		Settings.fullscreen = on
 		Settings.apply_window()
@@ -105,7 +117,7 @@ func _switch(v: VBoxContainer, key: String, value: bool, setter: Callable) -> vo
 func _choice(v: VBoxContainer, key: String, values: Array, names: Array = []) -> void:
 	var selected := 0
 	for i in values.size():
-		if int(Settings.gfx[key]) >= int(values[i]):
+		if float(Settings.gfx[key]) >= float(values[i]) - 0.001:
 			selected = i
 	v.add_child(UiKit.row(Loc.t(key), UiKit.option(values if names.is_empty() else names, selected, func(i: int) -> void:
 		Settings.set_gfx(key, values[i]))))

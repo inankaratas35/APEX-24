@@ -31,10 +31,14 @@ numpy/scipy/pyyaml in `<scratchpad>/venv/`. Commit after each phase: `feat(v2-ph
 - [x] hologram shader, HUD alert, snapshot flag, lobby/setup toggle
 - [x] tools/ghost_test.tscn passes (3.2% of car-time ghosted in a normal 24-car race), commit
 ## Phase 6 — Performance
-- [ ] baseline FPS (V1 numbers: low 90 / med 64 / high 54 / ultra 28 avg, 24-car rain 1600x900)
-- [ ] 5 presets, render scale/FSR, fps cap/vsync, scenery chunks near/far, spray culling, car LOD,
-      instance uniforms, sky, shadows, fake wet reflection, AI stagger, pre-warm
-- [ ] benchmark all 5 (avg + 1% low), commit
+- [x] baseline FPS (V1 re-measured with the same bench, 24-car heavy rain 1600x900, RTX 3070 Laptop,
+      avg / 1% low: low 132/69, medium 88/45, high 63/33, ultra 30/18)
+- [x] 5 presets, render scale/FSR, fps cap/vsync, draw distance and tree density per preset, spray culling,
+      car LOD, instance uniforms, painted sky, shadows, fake wet reflection, AI stagger, pre-warm
+- [x] benchmark all 5, two runs (avg / 1% low): potato 176-220 / 68-84, low 148-171 / 60-68,
+      medium 101-111 / 51-65, high 74-77 / 45-47, ultra 52-55 / 27-38
+      Intel UHD iGPU: potato 63-65 / 17-29, low 41-47 / 19-27
+- Ultra ships with SDFGI off (it cost about 10 fps); it can be switched on in Settings > Graphics
 ## Phase 7 — QA & release
 - [ ] validator, all tests, 10-track race, net test (1 host + 2 clients), screenshots reviewed
 - [ ] release.yml, README, MORNING_REPORT_V2.md (Turkish), push

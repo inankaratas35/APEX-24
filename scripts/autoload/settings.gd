@@ -4,16 +4,29 @@ extends Node
 signal graphics_changed
 
 const PATH := "user://settings.cfg"
-const PRESET_NAMES: Array[String] = ["low", "medium", "high", "ultra"]
+const PRESET_NAMES: Array[String] = ["potato", "low", "medium", "high", "ultra"]
+const POTATO := 0
+const DEFAULT_PRESET := 2
+# draw: visibility distance multiplier.  lod: metres beyond which a car is drawn merged.
+# shadows: 0 off, 1..4 resolution and range.  clouds: 0 = painted sky.  msaa: 0, 1 (2x), 2 (4x).
 const PRESETS: Array[Dictionary] = [
-	{"ssr": false, "sdfgi": false, "ssao": false, "ssil": false, "trees": 6000, "shadows": 0, "clouds": 8, "motion_blur": false, "spray": 80},
-	{"ssr": true, "sdfgi": false, "ssao": true, "ssil": false, "trees": 12000, "shadows": 1, "clouds": 16, "motion_blur": true, "spray": 160},
-	{"ssr": true, "sdfgi": true, "ssao": true, "ssil": false, "trees": 22000, "shadows": 2, "clouds": 28, "motion_blur": true, "spray": 260},
-	{"ssr": true, "sdfgi": true, "ssao": true, "ssil": true, "trees": 32000, "shadows": 3, "clouds": 48, "motion_blur": true, "spray": 380},
+	{"render_scale": 0.75, "fsr": true, "msaa": 0, "fxaa": false, "glow": false, "ssr": false, "sdfgi": false, "ssao": false, "ssil": false,
+		"shadows": 0, "trees": 1600, "draw": 0.45, "clouds": 0, "motion_blur": false, "spray": 36, "rain": 0.28, "lod": 14.0, "lamps": false},
+	{"render_scale": 0.85, "fsr": true, "msaa": 0, "fxaa": true, "glow": true, "ssr": false, "sdfgi": false, "ssao": false, "ssil": false,
+		"shadows": 1, "trees": 4000, "draw": 0.65, "clouds": 0, "motion_blur": false, "spray": 70, "rain": 0.45, "lod": 28.0, "lamps": false},
+	{"render_scale": 1.0, "fsr": true, "msaa": 0, "fxaa": true, "glow": true, "ssr": false, "sdfgi": false, "ssao": true, "ssil": false,
+		"shadows": 2, "trees": 9000, "draw": 0.85, "clouds": 10, "motion_blur": true, "spray": 130, "rain": 0.7, "lod": 45.0, "lamps": true},
+	{"render_scale": 1.0, "fsr": true, "msaa": 0, "fxaa": true, "glow": true, "ssr": true, "sdfgi": false, "ssao": true, "ssil": false,
+		"shadows": 3, "trees": 16000, "draw": 1.0, "clouds": 18, "motion_blur": true, "spray": 220, "rain": 0.9, "lod": 65.0, "lamps": true},
+	{"render_scale": 1.0, "fsr": true, "msaa": 1, "fxaa": false, "glow": true, "ssr": true, "sdfgi": false, "ssao": true, "ssil": false,
+		"shadows": 4, "trees": 24000, "draw": 1.15, "clouds": 28, "motion_blur": true, "spray": 320, "rain": 1.0, "lod": 100.0, "lamps": true},
 ]
+const FPS_CAPS: Array[int] = [0, 30, 60, 90, 120, 144, 165, 240]
 
-var preset := 2
-var gfx: Dictionary = PRESETS[2].duplicate()
+var preset := DEFAULT_PRESET
+var gfx: Dictionary = PRESETS[DEFAULT_PRESET].duplicate()
+var vsync := true
+var fps_cap := 0
 # Mixer levels, 0..1.
 var volume := 0.8
 var volume_engine := 0.85
@@ -42,10 +55,17 @@ func load_settings() -> void:
 	var c := ConfigFile.new()
 	if c.load(PATH) != OK:
 		return
-	preset = clampi(int(c.get_value("gfx", "preset", preset)), 0, 3)
-	gfx = PRESETS[preset].duplicate()
-	for k in gfx.keys():
-		gfx[k] = c.get_value("gfx", k, gfx[k])
+	# Version 1 files had four presets without the potato one; start those fresh.
+	if int(c.get_value("gfx", "version", 1)) >= 2:
+		preset = clampi(int(c.get_value("gfx", "preset", preset)), 0, PRESETS.size() - 1)
+		gfx = PRESETS[preset].duplicate()
+		for k in gfx.keys():
+			gfx[k] = c.get_value("gfx", k, gfx[k])
+	else:
+		preset = clampi(int(c.get_value("gfx", "preset", 1)) + 1, 0, PRESETS.size() - 1)
+		gfx = PRESETS[preset].duplicate()
+	vsync = bool(c.get_value("gfx", "vsync", vsync))
+	fps_cap = int(c.get_value("gfx", "fps_cap", fps_cap))
 	volume = float(c.get_value("game", "volume", volume))
 	volume_engine = float(c.get_value("audio", "engine", volume_engine))
 	volume_effects = float(c.get_value("audio", "effects", volume_effects))
@@ -66,7 +86,10 @@ func load_settings() -> void:
 
 func save_settings() -> void:
 	var c := ConfigFile.new()
+	c.set_value("gfx", "version", 2)
 	c.set_value("gfx", "preset", preset)
+	c.set_value("gfx", "vsync", vsync)
+	c.set_value("gfx", "fps_cap", fps_cap)
 	for k in gfx.keys():
 		c.set_value("gfx", k, gfx[k])
 	c.set_value("game", "volume", volume)
@@ -86,7 +109,7 @@ func save_settings() -> void:
 	c.save(PATH)
 
 func set_preset(index: int) -> void:
-	preset = clampi(index, 0, 3)
+	preset = clampi(index, 0, PRESETS.size() - 1)
 	gfx = PRESETS[preset].duplicate()
 	graphics_changed.emit()
 	save_settings()
@@ -100,6 +123,13 @@ func apply_window() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	apply_frame_limits()
+
+func apply_frame_limits() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = fps_cap
 
 ## Keyboard driving actions and gamepad axes are kept apart so each gets its own shaping.
 ## Every binding listens on all devices: the first pad is not always device 0.

@@ -11,6 +11,9 @@ const BASE_TREES := 22000.0
 var t: TrackGenerator
 var _rng := RandomNumberGenerator.new()
 var _vegetation: Array[MultiMeshInstance3D] = []
+var _ranged: Array = []          # [MultiMeshInstance3D, base visibility range]
+var _lamps: Array[OmniLight3D] = []
+var _crowd: Array[MultiMeshInstance3D] = []
 var _ground_noise := FastNoiseLite.new()
 
 func build(track: TrackGenerator) -> void:
@@ -28,10 +31,17 @@ func build(track: TrackGenerator) -> void:
 
 func apply_graphics() -> void:
 	var fraction := clampf(float(Settings.gfx["trees"]) / MAX_TREES, 0.0, 1.0)
-	var shadows := int(Settings.gfx["shadows"]) >= 3
+	var reach := float(Settings.gfx["draw"])
+	var shadows := int(Settings.gfx["shadows"]) >= 4
 	for mmi in _vegetation:
 		mmi.multimesh.visible_instance_count = int(mmi.multimesh.instance_count * fraction)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for entry in _ranged:
+		(entry[0] as MultiMeshInstance3D).visibility_range_end = float(entry[1]) * reach
+	for lamp in _lamps:
+		lamp.visible = Settings.gfx["lamps"]
+	for mmi in _crowd:
+		mmi.visible = reach > 0.5
 
 # ---------------------------------------------------------------- terrain
 
@@ -234,11 +244,13 @@ func _multimesh(mesh: Mesh, transforms: Array, colors: Array, range_end: float, 
 	if range_end > 0.0:
 		mmi.visibility_range_end = range_end
 		mmi.visibility_range_end_margin = 30.0
+		_ranged.append([mmi, range_end])
 	add_child(mmi)
 	return mmi
 
 ## Splits instances into spatial chunks so frustum and distance culling work.
-func _scatter(mesh: Mesh, transforms: Array, colors: Array, range_end: float, shadows: bool, vegetation: bool) -> void:
+func _scatter(mesh: Mesh, transforms: Array, colors: Array, range_end: float, shadows: bool, vegetation: bool) -> Array[MultiMeshInstance3D]:
+	var made: Array[MultiMeshInstance3D] = []
 	var chunks := {}
 	for i in transforms.size():
 		var o: Vector3 = (transforms[i] as Transform3D).origin
@@ -250,8 +262,10 @@ func _scatter(mesh: Mesh, transforms: Array, colors: Array, range_end: float, sh
 			chunks[key][1].append(colors[i])
 	for key in chunks:
 		var mmi := _multimesh(mesh, chunks[key][0], chunks[key][1], range_end, shadows)
+		made.append(mmi)
 		if vegetation:
 			_vegetation.append(mmi)
+	return made
 
 func _build_vegetation() -> void:
 	var biome: String = t.data["biome"]
@@ -328,7 +342,7 @@ func _build_grandstands() -> void:
 						crowd_colors.append(Color.from_hsv(_rng.randf(), _rng.randf_range(0.4, 0.9), _rng.randf_range(0.35, 0.95)))
 	if not stands.is_empty():
 		_scatter(stand, stands, [], 0.0, true, false)
-		_scatter(person, crowd, crowd_colors, 320.0, false, false)
+		_crowd.append_array(_scatter(person, crowd, crowd_colors, 320.0, false, false))
 
 func _build_fences_and_poles() -> void:
 	var st := MeshUtil.begin()
@@ -384,6 +398,7 @@ func _build_fences_and_poles() -> void:
 				light.distance_fade_begin = 220.0
 				light.distance_fade_length = 60.0
 				add_child(light)
+				_lamps.append(light)
 		k += 1
 		s += spacing
 	_scatter(pole_mesh, poles, [], 500.0, false, false)

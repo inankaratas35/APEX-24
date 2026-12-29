@@ -19,7 +19,10 @@ func update_weather(camera: Camera3D, amount: float) -> void:
 	forward = forward.normalized()
 	_near.global_position = camera.global_position + forward * 8.0 + Vector3.UP * 10.0
 	_far.global_position = camera.global_position + forward * 30.0 + Vector3.UP * 14.0
+	var density := float(Settings.gfx["rain"])
 	for p in [_near, _far]:
-		p.emitting = amount > 0.05
-		if amount > 0.05:
-			p.amount_ratio = clampf(amount, 0.1, 1.0)
+		# The distant sheet is the first thing to go on slow GPUs.
+		p.emitting = amount > 0.05 and (p == _near or density > 0.4)
+		p.visible = p.emitting
+		if p.emitting:
+			p.amount_ratio = clampf(amount * density, 0.1, 1.0)

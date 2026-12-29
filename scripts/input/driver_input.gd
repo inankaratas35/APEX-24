@@ -86,6 +86,7 @@ func apply(car: FormulaCarController, dt: float) -> void:
 	car.abs_assist = Settings.abs_on
 	car.pit_auto_limiter = Settings.pit_limiter_auto
 	car.pit_assist = Settings.pit_assist
+	car.substeps = FormulaCarController.SUBSTEPS
 
 func reset() -> void:
 	_key_steer = 0.0

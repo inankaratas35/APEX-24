@@ -55,6 +55,7 @@ var repair_selected := true
 var manual_limiter := false
 var pit_auto_limiter := true
 var pit_assist := true
+var substeps := SUBSTEPS      # tyre integration steps per tick; AI cars use fewer
 var pit_computer := false    # driven by the AI: the pit entry assist may take it from anywhere
 var pit_state := 0           # PitSystem.State
 var pit_timer := 0.0
@@ -235,8 +236,8 @@ func step(dt: float) -> void:
 
 	tc_active = false
 	abs_active = false
-	for i in SUBSTEPS:
-		_substep(dt / SUBSTEPS)
+	for i in substeps:
+		_substep(dt / substeps)
 	_shift_cut = maxf(_shift_cut - dt, 0.0)
 	_body_motion(dt)
 	_handle_walls()

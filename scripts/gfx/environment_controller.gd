@@ -4,6 +4,7 @@ extends Node3D
 ## presets can be blended smoothly for dynamic races.
 
 const SKY := preload("res://shaders/sky_clouds.gdshader")
+const SKY_FLAT := preload("res://shaders/sky_flat.gdshader")
 
 const LOOKS := {
 	"sunny": {"zenith": Color(0.10, 0.28, 0.66), "horizon": Color(0.62, 0.74, 0.90), "cloud_light": Color(1.0, 0.98, 0.95), "cloud_dark": Color(0.52, 0.58, 0.70),
@@ -114,42 +115,73 @@ func _apply_look(l: Dictionary) -> void:
 	rain = l["rain"]
 	night = l["night"]
 	RenderingServer.global_shader_parameter_set("apex_wetness", wetness)
-	for key in ["zenith", "horizon", "cloud_light", "cloud_dark", "coverage", "density", "stars"]:
-		sky_material.set_shader_parameter(key, l[key])
-	sky_material.set_shader_parameter("sun_glow", clampf(float(l["sun_energy"]) - 0.4, 0.05, 1.0))
+	_apply_sky()
 	sun.light_color = l["sun_color"]
-	sun.light_energy = l["sun_energy"]
 	sun.rotation_degrees = Vector3(-float(l["sun_elevation"]), 35.0, 0.0)
-	environment.ambient_light_energy = l["ambient"]
+	_apply_brightness()
 	environment.fog_density = l["fog"]
 	environment.fog_light_color = (l["horizon"] as Color)
 	environment.tonemap_exposure = l["exposure"]
+	RenderingServer.global_shader_parameter_set("apex_sky", (l["horizon"] as Color).lerp(l["zenith"], 0.35))
 	_apply_ssr()
+
+## Presets without trackside lamps brighten the night so the road stays readable.
+func _apply_brightness() -> void:
+	var fill := 0.0 if Settings.gfx["lamps"] else night
+	sun.light_energy = float(look["sun_energy"]) * (1.0 + 2.2 * fill)
+	environment.ambient_light_energy = float(look["ambient"]) * (1.0 + 3.0 * fill)
+
+func _apply_sky() -> void:
+	var painted := int(Settings.gfx["clouds"]) <= 0
+	sky_material.shader = SKY_FLAT if painted else SKY
+	# A painted sky never changes on its own, so its reflection map is baked once.
+	environment.sky.radiance_size = Sky.RADIANCE_SIZE_32 if painted else Sky.RADIANCE_SIZE_128
+	environment.sky.process_mode = Sky.PROCESS_MODE_QUALITY if painted else Sky.PROCESS_MODE_INCREMENTAL
+	for key in ["zenith", "horizon", "cloud_light", "cloud_dark", "coverage", "density", "stars"]:
+		sky_material.set_shader_parameter(key, look[key])
+	sky_material.set_shader_parameter("sun_glow", clampf(float(look["sun_energy"]) - 0.4, 0.05, 1.0))
+	if not painted:
+		sky_material.set_shader_parameter("cloud_steps", int(Settings.gfx["clouds"]))
 
 func _apply_ssr() -> void:
 	environment.ssr_enabled = Settings.gfx["ssr"]
-	environment.ssr_max_steps = int(lerpf(24.0, 96.0 if Settings.preset == 3 else 48.0, wetness))
+	environment.ssr_max_steps = int(lerpf(20.0, 72.0 if Settings.gfx["sdfgi"] else 40.0, wetness))
 	environment.ssr_fade_in = 0.1
 	environment.ssr_fade_out = 2.5
 	environment.ssr_depth_tolerance = 0.3
+	# Without screen-space reflections the road fakes its own glare.
+	RenderingServer.global_shader_parameter_set("apex_fake_gloss", 0.12 if Settings.gfx["ssr"] else 0.3)
 
 func apply_graphics() -> void:
 	if environment == null:
 		return
 	_apply_ssr()
+	_apply_sky()
+	_apply_brightness()
+	environment.glow_enabled = Settings.gfx["glow"]
 	environment.sdfgi_enabled = Settings.gfx["sdfgi"]
-	environment.sdfgi_cascades = 4 if Settings.preset == 3 else 2
-	environment.sdfgi_min_cell_size = 0.8 if Settings.preset == 3 else 1.6
+	environment.sdfgi_cascades = 2
+	environment.sdfgi_min_cell_size = 2.0
 	environment.sdfgi_use_occlusion = false
 	environment.ssao_enabled = Settings.gfx["ssao"]
 	environment.ssao_radius = 1.4
 	environment.ssao_intensity = 2.4
 	environment.ssil_enabled = Settings.gfx["ssil"]
 	environment.ssil_radius = 4.0
-	sky_material.set_shader_parameter("cloud_steps", int(Settings.gfx["clouds"]))
-	var viewport := get_viewport()
-	viewport.msaa_3d = Viewport.MSAA_4X if Settings.preset == 3 else Viewport.MSAA_DISABLED
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if Settings.preset == 3 else Viewport.SCREEN_SPACE_AA_FXAA
+	apply_viewport(get_viewport())
 	var quality := int(Settings.gfx["shadows"])
-	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 4096, 8192][quality], true)
-	sun.directional_shadow_max_distance = [90.0, 140.0, 200.0, 340.0][quality]
+	sun.shadow_enabled = quality > 0
+	if quality > 0:
+		RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 3072, 4096][quality - 1], true)
+		sun.directional_shadow_max_distance = [60.0, 110.0, 170.0, 260.0][quality - 1]
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality <= 2 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_blend_splits = quality >= 3
+
+## Render scale, upscaler and anti-aliasing.  The HUD stays at native resolution.
+static func apply_viewport(viewport: Viewport) -> void:
+	var scale := clampf(float(Settings.gfx["render_scale"]), 0.5, 1.0)
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if Settings.gfx["fsr"] and scale < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale = scale
+	viewport.fsr_sharpness = 0.25
+	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(int(Settings.gfx["msaa"]), 0, 2)]
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if Settings.gfx["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED

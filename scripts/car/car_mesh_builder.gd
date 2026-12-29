@@ -10,6 +10,29 @@ const TRACK_X := 0.82
 
 static var _cache: Dictionary = {}
 
+static var _far: ArrayMesh
+
+## The whole car as two surfaces (livery, dark parts) for cars in the distance.
+static func far_mesh() -> ArrayMesh:
+	if _far != null:
+		return _far
+	var parts := meshes()
+	var livery := SurfaceTool.new()
+	var dark := SurfaceTool.new()
+	for key in ["paint", "fw_l_paint", "fw_r_paint", "fw_l_plate", "fw_r_plate", "rw_paint"]:
+		livery.append_from(parts[key], 0, Transform3D.IDENTITY)
+	for key in ["carbon", "suit", "fw_l_carbon", "fw_r_carbon", "rw_carbon"]:
+		dark.append_from(parts[key], 0, Transform3D.IDENTITY)
+	for i in 4:
+		var front := i < 2
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var at := Vector3(side * TRACK_X, WHEEL_R, FRONT_Z if front else REAR_Z)
+		var basis := Basis.IDENTITY if side > 0.0 else Basis(Vector3.UP, PI)
+		dark.append_from(parts["front_tyre" if front else "rear_tyre"], 0, Transform3D(basis, at))
+	_far = livery.commit()
+	dark.commit(_far)
+	return _far
+
 static func meshes() -> Dictionary:
 	if _cache.is_empty():
 		_build()

@@ -26,6 +26,8 @@ var _compound := -1
 var _ghost := false
 
 static var _ghost_overlay: ShaderMaterial
+var _far: MeshInstance3D
+var _blob: MeshInstance3D
 var _led_material: ShaderMaterial
 var _flap_angle := 0.0
 var _spin := 0.0
@@ -55,7 +57,10 @@ static func _materials() -> Dictionary:
 		blob.albedo_texture = TextureFactory.soft_dot()
 		blob.albedo_color = Color(0, 0, 0, 0.75)
 		blob.render_priority = -1
-		_shared = {"carbon": carbon, "tyre": tyre, "rim": rim, "suit": suit, "visor": visor, "blob": blob}
+		var dark := StandardMaterial3D.new()
+		dark.albedo_color = Color(0.025, 0.026, 0.03)
+		dark.roughness = 0.55
+		_shared = {"carbon": carbon, "tyre": tyre, "rim": rim, "suit": suit, "visor": visor, "blob": blob, "dark": dark}
 	return _shared
 
 func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstance3D:
@@ -138,6 +143,27 @@ func setup(index: int) -> void:
 	var blob := _part(shadow, shared["blob"])
 	blob.position.y = 0.025
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blob = blob
+
+	_far = MeshInstance3D.new()
+	_far.mesh = CarMeshBuilder.far_mesh()
+	_far.set_surface_override_material(0, paint)
+	_far.set_surface_override_material(1, shared["dark"])
+	add_child(_far)
+	if not Settings.graphics_changed.is_connected(apply_lod):
+		Settings.graphics_changed.connect(apply_lod)
+	apply_lod()
+
+## Beyond the preset's distance the car is drawn as two merged surfaces instead of ~30 parts.
+func apply_lod() -> void:
+	var distance := float(Settings.gfx["lod"])
+	for node in find_children("*", "GeometryInstance3D", true, false):
+		var part := node as GeometryInstance3D
+		if part == _far:
+			part.visibility_range_begin = distance
+		elif part != _blob:
+			part.visibility_range_end = minf(distance, 70.0) if part is Label3D else distance
+	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if int(Settings.gfx["shadows"]) >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	_helmet = Node3D.new()
