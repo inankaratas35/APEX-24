@@ -2,7 +2,7 @@ extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
-##       corner | pitentry | crew | debris
+##       corner | pitentry | crew | debris | custom
 
 var out_dir := "user://"
 var shot := "race"
@@ -34,7 +34,49 @@ func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
 
+## The garage with the customiser open, then every pattern on the turntable side by side.
+func _custom() -> void:
+	var garage: Node = load(GameState.SCENES["garage"]).instantiate()
+	Settings.custom_car = CarCustom.sanitize({"custom": true, "pattern": 0, "number": 7, "tag": "APX",
+		"primary": Color("0067ff"), "secondary": Color("ffffff"), "accent": Color("ffd200"), "rim": Color("c9a227"),
+		"helmet": Color("ff7a00"), "helmet_trim": Color("101012")})
+	add_child(garage)
+	await _frames(20)
+	garage.toggle_customizer()
+	await _frames(40)
+	await _capture("custom_panel")
+	for child in garage.get_children():
+		if child is CanvasLayer:
+			child.visible = false
+	var showroom: Showroom = garage._showroom
+	showroom.spin_speed = 0.0
+	showroom.turntable.rotation.y = 0.0
+	showroom.frame(Vector3(-4.6, 2.7, -4.6), Vector3(0.0, 0.2, 0.1))
+	var sheet: Image = null
+	# pattern, finish: the last two show the finishes the six patterns leave out.
+	var looks := [[0, 0], [1, 0], [2, 1], [3, 0], [4, 0], [5, 0], [2, 3], [0, 2], [-1, 0]]
+	for i in looks.size():
+		var design: Dictionary = Settings.custom_car.duplicate()
+		design["custom"] = looks[i][0] >= 0
+		design["pattern"] = maxi(looks[i][0], 0)
+		design["finish"] = looks[i][1]
+		Settings.custom_car = design
+		showroom.show_car(Settings.driver_index)
+		await _frames(12)
+		await RenderingServer.frame_post_draw
+		var shot_image := get_viewport().get_texture().get_image()
+		shot_image.resize(533, 300)
+		if sheet == null:
+			sheet = Image.create_empty(1599, 900, false, shot_image.get_format())
+		sheet.blit_rect(shot_image, Rect2i(0, 0, 533, 300), Vector2i((i % 3) * 533, (i / 3) * 300))
+	sheet.save_png(out_dir.path_join("custom_patterns.png"))
+	print("saved custom_patterns")
+
 func _run(track: int, weather: String) -> void:
+	if shot == "custom":
+		await _custom()
+		get_tree().quit()
+		return
 	if shot == "settings":
 		add_child(load(GameState.SCENES["menu"]).instantiate())
 		await _frames(30)

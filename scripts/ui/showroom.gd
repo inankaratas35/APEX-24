@@ -14,6 +14,17 @@ func _ready() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.35, 0.38, 0.48)
 	env.ambient_light_energy = 0.8
+	# Nothing to see, but something for paint to mirror: without it chrome turns black.
+	var studio := ProceduralSkyMaterial.new()
+	studio.sky_top_color = Color(0.75, 0.8, 0.95)
+	studio.sky_horizon_color = Color(0.32, 0.34, 0.42)
+	studio.ground_horizon_color = Color(0.12, 0.12, 0.15)
+	studio.ground_bottom_color = Color(0.03, 0.03, 0.04)
+	var sky := Sky.new()
+	sky.sky_material = studio
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
 	env.glow_hdr_threshold = 1.1
@@ -63,11 +74,12 @@ func frame(eye: Vector3, target: Vector3) -> void:
 	camera.position = eye
 	camera.look_at_from_position(eye, target)
 
+## Shows the player's own design on the player's own driver.
 func show_car(driver: int) -> void:
 	if car == null:
 		car = CarVisual.new()
 		turntable.add_child(car)
-	car.setup(driver)
+	car.setup(driver, Settings.custom_car if driver == Settings.driver_index else {})
 
 func _process(delta: float) -> void:
 	turntable.rotation.y += delta * spin_speed

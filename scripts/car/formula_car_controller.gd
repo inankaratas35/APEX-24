@@ -89,6 +89,8 @@ var grip_rear := 1.0
 var downforce_front := 1.0
 var downforce_rear := 1.0
 var drag_mult := 1.0
+var aero_downforce := 1.0        # the chosen wing level
+var aero_drag := 1.0
 var power_mult := 1.0
 var steer_pull := 0.0         # fraction of the current lock
 var bumpiness := 0.0
@@ -153,15 +155,18 @@ var _roll_v := 0.0
 var _ground := [0.0, 0.0, 0.0, 0.0]
 var _ground_prev := [0.0, 0.0, 0.0, 0.0]
 
-func setup(driver: int, generator: TrackGenerator, equal_performance: bool, with_visual: bool) -> void:
+func setup(driver: int, generator: TrackGenerator, equal_performance: bool, with_visual: bool, custom: Dictionary = {}) -> void:
 	driver_index = driver
+	var design := CarCustom.sanitize(custom)
+	aero_downforce = CarCustom.AERO_DOWNFORCE[design["aero"]]
+	aero_drag = CarCustom.AERO_DRAG[design["aero"]]
 	track = generator
 	perf = 1.0 if equal_performance else float(RosterData.team_of(driver)["perf"])
 	damage.changed.connect(func(_lost: float) -> void: apply_condition())
 	if with_visual:
 		visual = CarVisual.new()
 		add_child(visual)
-		visual.setup(driver)
+		visual.setup(driver, design)
 		fx = CarFx.new()
 		add_child(fx)
 
@@ -385,7 +390,7 @@ func _substep(dt: float) -> void:
 	var direction := 1.0 if vx >= 0.0 else -1.0
 
 	# Vertical loads: static split, aero and filtered longitudinal weight transfer.
-	var downforce := 0.6 * CLA * v * v * (1.0 - 0.18 * draft)
+	var downforce := 0.6 * CLA * v * v * (1.0 - 0.18 * draft) * aero_downforce
 	var transfer := MASS * clampf(_ax, -45.0, 20.0) * CG_HEIGHT / WHEELBASE
 	var static_f := MASS * G * AXLE_R / WHEELBASE
 	var static_r := MASS * G * AXLE_F / WHEELBASE
@@ -481,7 +486,7 @@ func _substep(dt: float) -> void:
 	lockup = slip_ratio_front < -0.35 and v > 10.0
 	wheelspin = slip_ratio_rear > 0.2 and v > 1.0
 
-	var drag_scale := (0.87 if drs_open else 1.0) * (1.0 - 0.32 * draft) * drag_mult
+	var drag_scale := (0.87 if drs_open else 1.0) * (1.0 - 0.32 * draft) * drag_mult * aero_drag
 	var drag := 0.6 * CDA * drag_scale * vx * absf(vx)
 	var rolling := 160.0 * clampf(vx, -1.0, 1.0) + (vx * 90.0 if off_track else 0.0)
 

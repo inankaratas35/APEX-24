@@ -52,7 +52,7 @@ func _draw() -> void:
 	draw_string(font, at, "PIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.3, 0.95, 1.0))
 	for i in cars.size():
 		if i != local_index:
-			draw_circle(_map(cars[i].position), 4.0, RosterData.team_of(cars[i].driver_index)["primary"])
+			draw_circle(_map(cars[i].position), 4.0, GameState.colour_of(cars[i].driver_index))
 	var me := _map(cars[local_index].position)
 	draw_circle(me, 7.0, Color.WHITE)
-	draw_circle(me, 5.0, RosterData.team_of(cars[local_index].driver_index)["primary"])
+	draw_circle(me, 5.0, GameState.colour_of(cars[local_index].driver_index))

@@ -12,7 +12,7 @@ func _ready() -> void:
 		RoadBuilderBox.add(self, Vector3(at.x, at.y * 0.5, at.z), Vector3(3.0, at.y, 6.4), RoadBuilder.flat_material([Color(0.9, 0.7, 0.2), Color(0.75, 0.77, 0.8), Color(0.7, 0.45, 0.25)][i], 0.25, 0.8))
 		var car := CarVisual.new()
 		add_child(car)
-		car.setup(results[i]["driver"])
+		car.setup(results[i]["driver"], GameState.design_of(results[i]["driver"]))
 		car.position = at
 		car.rotation.y = 0.35
 		var name_tag := Label3D.new()

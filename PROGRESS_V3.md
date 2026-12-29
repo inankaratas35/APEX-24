@@ -11,5 +11,5 @@ Pit crew stays the project's own pair (Şef Düdük + Cıvata, scripts/race/pit_
 - [x] 5. Zone-based destructible car (detachable parts)
 - [x] 6. TrackDebrisManager (RigidBody3D hazards, MP sync)
 - [x] 7. Contact dynamics, rollover/flip, visual polish
-- [ ] 8. Garage car customizer (saved + synced)
+- [x] 8. Garage car customizer (saved + synced)
 - [ ] QA: all tests, screenshots, FPS check, MORNING_REPORT_V3.md, push

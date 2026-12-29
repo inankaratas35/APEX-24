@@ -11,7 +11,7 @@ const SCENES := {
 }
 
 var config := {"track": 0, "laps": 3, "weather": "rain", "equal": false, "difficulty": 1, "ai_fill": true, "damage": 2, "ghost_rule": 0}
-## Each entry: {"driver": int, "peer": int (0 = AI)}
+## Each entry: {"driver": int, "peer": int (0 = AI), "custom": design (players only)}
 var grid: Array[Dictionary] = []
 var local_driver := 0
 var results: Array[Dictionary] = []
@@ -21,7 +21,7 @@ func goto(scene: String) -> void:
 	get_tree().change_scene_to_file.call_deferred(SCENES[scene])
 
 ## Builds the starting grid: humans keep their driver, AI fills the remaining drivers.
-func build_grid(humans: Dictionary, ai_fill: bool, shuffle_seed: int) -> Array[Dictionary]:
+func build_grid(humans: Dictionary, ai_fill: bool, shuffle_seed: int, designs: Dictionary = {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var used := {}
 	for peer in humans:
@@ -44,11 +44,28 @@ func build_grid(humans: Dictionary, ai_fill: bool, shuffle_seed: int) -> Array[D
 	peers.sort()
 	var slot: int = mini(out.size(), 11)
 	for peer in peers:
-		out.insert(mini(slot, out.size()), {"driver": int(humans[peer]), "peer": int(peer)})
+		out.insert(mini(slot, out.size()), {"driver": int(humans[peer]), "peer": int(peer), "custom": CarCustom.sanitize(designs.get(peer))})
 		slot += 1
 	return out
 
+## The design a player brought for this driver; AI cars have none.
+func design_of(driver: int) -> Dictionary:
+	for entry in grid:
+		if int(entry["driver"]) == driver and int(entry["peer"]) != 0:
+			return CarCustom.sanitize(entry.get("custom"))
+	return CarCustom.defaults()
+
+## Three letters for the timing tower.
+func code_of(driver: int) -> String:
+	var design := design_of(driver)
+	return design["tag"] if design["custom"] and design["tag"] != "" else RosterData.short_code(driver)
+
+## The car's main colour, for the map and the tower.
+func colour_of(driver: int) -> Color:
+	var design := design_of(driver)
+	return design["primary"] if design["custom"] else RosterData.team_of(driver)["primary"]
+
 func start_solo(driver_index: int) -> void:
 	local_driver = driver_index
-	grid = build_grid({1: driver_index}, config["ai_fill"], randi())
+	grid = build_grid({1: driver_index}, config["ai_fill"], randi(), {1: Settings.custom_car})
 	goto("race")

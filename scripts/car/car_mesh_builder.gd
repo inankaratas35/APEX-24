@@ -21,7 +21,7 @@ static func far_mesh() -> ArrayMesh:
 	var dark := SurfaceTool.new()
 	for key in ["paint", "nose_paint", "pod_l_paint", "pod_r_paint", "cover_paint", "fw_l_paint", "fw_r_paint", "fw_l_plate", "fw_r_plate", "rw_paint"]:
 		livery.append_from(parts[key], 0, Transform3D.IDENTITY)
-	for key in ["carbon", "suit", "nose_carbon", "pod_l_carbon", "pod_r_carbon", "cover_carbon", "diffuser_carbon",
+	for key in ["carbon", "halo", "suit", "nose_carbon", "pod_l_carbon", "pod_r_carbon", "cover_carbon", "diffuser_carbon",
 			"susp_fl", "susp_fr", "susp_rl", "susp_rr", "fw_l_carbon", "fw_r_carbon", "rw_carbon"]:
 		dark.append_from(parts[key], 0, Transform3D.IDENTITY)
 	for i in 4:
@@ -119,9 +119,10 @@ static func _build() -> void:
 	MeshUtil.box(carbon, Vector3(0, 0.62, 2.12), Vector3(0.05, 0.44, 0.16))
 
 	# Halo.
+	var halo := MeshUtil.begin()
 	for side in [-1.0, 1.0]:
-		MeshUtil.tube(carbon, [Vector3(side * 0.33, 0.68, 0.42), Vector3(side * 0.34, 0.90, 0.10), Vector3(side * 0.26, 0.95, -0.28), Vector3(0, 0.93, -0.55)], 0.034)
-	MeshUtil.tube(carbon, [Vector3(0, 0.93, -0.55), Vector3(0, 0.63, -0.68)], 0.032)
+		MeshUtil.tube(halo, [Vector3(side * 0.33, 0.68, 0.42), Vector3(side * 0.34, 0.90, 0.10), Vector3(side * 0.26, 0.95, -0.28), Vector3(0, 0.93, -0.55)], 0.034)
+	MeshUtil.tube(halo, [Vector3(0, 0.93, -0.55), Vector3(0, 0.63, -0.68)], 0.032)
 
 	breakable["nose_carbon"] = MeshUtil.commit(nose_carbon)
 
@@ -177,6 +178,7 @@ static func _build() -> void:
 		"carbon": MeshUtil.commit(carbon),
 		"suit": MeshUtil.commit(suit),
 		"flap": MeshUtil.commit(flap),
+		"halo": MeshUtil.commit(halo),
 		"helm": MeshUtil.commit(helm),
 		"led": MeshUtil.commit(led),
 	}

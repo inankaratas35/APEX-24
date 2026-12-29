@@ -86,7 +86,7 @@ func _ready() -> void:
 		var entry: Dictionary = GameState.grid[i]
 		var car := FormulaCarController.new()
 		add_child(car)
-		car.setup(entry["driver"], track, config["equal"], visuals)
+		car.setup(entry["driver"], track, config["equal"], visuals, entry.get("custom", {}))
 		var slot := track.grid_slot(i)
 		car.idx = track.index_at(slot["s"])
 		car.place(slot["pos"], slot["yaw"])

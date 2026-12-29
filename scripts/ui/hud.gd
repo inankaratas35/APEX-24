@@ -211,8 +211,8 @@ func refresh(delta: float) -> void:
 			var gap := ""
 			if rank > 0:
 				gap = "+%.1f" % (maxf(director.progress(leader) - director.progress(i), 0.0) / maxf(race.cars[leader].speed(), 40.0))
-			_tower_rows[rank].text = "%2d  %s  %s" % [rank + 1, RosterData.short_code(car.driver_index), gap]
-			_tower_rows[rank].add_theme_color_override("font_color", Color(1.0, 0.85, 0.2) if i == race.local_index else (RosterData.team_of(car.driver_index)["primary"] as Color).lerp(Color.WHITE, 0.55))
+			_tower_rows[rank].text = "%2d  %s  %s" % [rank + 1, GameState.code_of(car.driver_index), gap]
+			_tower_rows[rank].add_theme_color_override("font_color", Color(1.0, 0.85, 0.2) if i == race.local_index else GameState.colour_of(car.driver_index).lerp(Color.WHITE, 0.55))
 	_map.queue_redraw()
 
 	if _banner_time > 0.0:

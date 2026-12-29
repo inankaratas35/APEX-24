@@ -43,6 +43,8 @@ func _setup() -> void:
 	else:
 		# Both clients ask for the host's driver: the lobby must hand out free ones.
 		GameState.local_driver = 0
+		# Each client brings its own design; everyone else must see it.
+		Settings.custom_car = CarCustom.sanitize({"custom": true, "pattern": 4, "tag": "CL%d" % (OS.get_process_id() % 10), "number": 7, "aero": 2, "primary": Color(0, 0.5, 1)})
 		Net.snapshot_received.connect(func(_d: PackedByteArray) -> void: _snapshots += 1)
 		Net.race_event.connect(func(event: Dictionary) -> void:
 			if event.get("type", "") == "finish":
@@ -133,6 +135,15 @@ func _observe(race: Node) -> void:
 		_seen["pit"] = true
 	if race.cars[picks[3]].ghost and _race_time > 16.0:
 		_seen["ghost"] = true
+	var designed := 0
+	for i in race.cars.size():
+		var theirs: FormulaCarController = race.cars[i]
+		var design := GameState.design_of(theirs.driver_index)
+		if race.peers[i] > 1 and design["custom"] and design["tag"].begins_with("CL") and design["number"] == 7 \
+				and theirs.aero_drag == CarCustom.AERO_DRAG[2]:
+			designed += 1
+	if designed == 2:
+		_seen["design"] = true
 	var me: FormulaCarController = race.local_car()
 	if me.damage.zones[DamageModel.Zone.FRONT_WING_L] < 0.4:
 		_own_damaged = true
@@ -148,7 +159,7 @@ func _check_results() -> void:
 		unique[r["driver"]] = true
 	var ok := results.size() == 24 and unique.size() == 24 and finished >= 22
 	if role != "host":
-		var missing := ["damage", "tyre", "pit", "ghost", "own_damage", "own_repair"].filter(func(k: String) -> bool: return not _seen.has(k))
+		var missing := ["damage", "tyre", "pit", "ghost", "own_damage", "own_repair", "design"].filter(func(k: String) -> bool: return not _seen.has(k))
 		ok = ok and _snapshots > 300 and missing.is_empty() and _early_finish == ""
 		if _early_finish != "":
 			print("NET TEST client early finish: ", _early_finish)

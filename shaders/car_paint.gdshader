@@ -8,6 +8,8 @@ uniform vec3 secondary : source_color = vec3(1.0, 0.8, 0.0);
 uniform vec3 accent : source_color = vec3(1.0);
 uniform float style = 0.0;
 uniform float scratch = 0.0;
+uniform int pattern = -1;    // -1: the team's own layout, 0..5: a player's design
+uniform int finish = 0;      // gloss metallic, matte, raw carbon, chrome
 
 varying vec3 obj_pos;
 
@@ -19,9 +21,8 @@ float band(float v, float lo, float hi) {
 	return smoothstep(lo - 0.006, lo + 0.006, v) * (1.0 - smoothstep(hi - 0.006, hi + 0.006, v));
 }
 
-void fragment() {
+vec3 team_paint(float ax) {
 	vec3 col = primary;
-	float ax = abs(obj_pos.x);
 	// Sweeping side flash, centre stripe and lower band.  "style" varies the layout per team.
 	float sweep = obj_pos.y - 0.34 - (obj_pos.z * (0.07 + 0.02 * style));
 	col = mix(col, secondary, band(sweep, -0.5, -0.06));
@@ -30,12 +31,87 @@ void fragment() {
 	col = mix(col, secondary, centre);
 	col = mix(col, accent, band(ax, 0.075 + 0.015 * style, 0.095 + 0.015 * style) * step(0.4, obj_pos.y));
 	col = mix(col, accent, band(obj_pos.z, -2.6, -2.35));
+	return col;
+}
+
+float weave_at() {
+	vec2 cell = floor(vec2(obj_pos.z, obj_pos.x + obj_pos.y) * 56.0);
+	return step(2.0, mod(cell.x + cell.y, 4.0));
+}
+
+// Returns the colour; `glow` comes back above zero on neon lines.
+vec3 design_paint(float ax, out float glow) {
+	glow = 0.0;
+	float y = obj_pos.y;
+	float z = obj_pos.z;
+	float top = step(0.36, y);
+	vec3 col = primary;
+	if (pattern == 0) {          // classic stripes
+		col = mix(col, secondary, band(ax, 0.04, 0.17) * top);
+		col = mix(col, accent, band(ax, 0.19, 0.22) * top);
+		col = mix(col, secondary, band(y, 0.36, 0.47) * step(0.45, ax));
+		col = mix(col, accent, band(y, 0.48, 0.505) * step(0.45, ax));
+	} else if (pattern == 1) {   // aero diagonal
+		float d = z * 0.8 + y * 2.2;
+		col = mix(col, secondary, band(d, 0.1, 1.15));
+		col = mix(col, accent, band(d, 1.22, 1.42));
+		col = mix(col, secondary, band(d, 1.7, 1.95));
+		col = mix(col, accent, band(d, -1.75, -1.55));
+	} else if (pattern == 2) {   // two-tone split
+		float s = z + (y - 0.4) * 1.8 + ax * 0.3;
+		col = mix(col, secondary, smoothstep(0.144, 0.156, s));
+		col = mix(col, accent, band(s, 0.02, 0.15));
+	} else if (pattern == 3) {   // carbon stealth
+		col = vec3(mix(0.012, 0.04, weave_at()));
+		col = mix(col, primary, band(ax, 0.0, 0.035) * top);
+		col = mix(col, primary, band(y, 0.27, 0.31));
+		col = mix(col, secondary, band(z, -2.62, -2.5));
+		col = mix(col, accent, band(y, 0.325, 0.34));
+	} else if (pattern == 4) {   // racing chevrons
+		float v = fract((z - ax * 1.5 - y * 0.5) * 1.35);
+		float on = step(0.28, y);
+		col = mix(col, secondary, band(v, 0.05, 0.38) * on);
+		col = mix(col, accent, band(v, 0.43, 0.52) * on);
+	} else {                     // neon outline
+		col = primary * 0.1;
+		float line = band(y, 0.40, 0.428) * step(0.3, ax);
+		line = max(line, band(ax, 0.085, 0.11) * top);
+		line = max(line, band(y, 0.235, 0.255));
+		line = max(line, band(fract(z * 0.72), 0.0, 0.022));
+		line = max(line, band(ax, 0.875, 0.9));
+		col = mix(col, accent, line);
+		glow = line;
+	}
+	return col;
+}
+
+void fragment() {
+	float ax = abs(obj_pos.x);
+	float glow = 0.0;
+	vec3 col = pattern < 0 ? team_paint(ax) : design_paint(ax, glow);
 	float flake = fract(sin(dot(floor(obj_pos * 900.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 	ALBEDO = col * (0.97 + 0.06 * flake);
 	METALLIC = 0.45;
 	ROUGHNESS = mix(0.28, 0.12, apex_wetness);
 	CLEARCOAT = 1.0;
 	CLEARCOAT_ROUGHNESS = mix(0.08, 0.02, apex_wetness);
+	if (finish == 1) {           // matte
+		ALBEDO = col;
+		METALLIC = 0.05;
+		ROUGHNESS = mix(0.74, 0.4, apex_wetness);
+		CLEARCOAT = 0.0;
+	} else if (finish == 2) {    // raw carbon: the weave shows through a thin tint
+		float weave = weave_at();
+		ALBEDO = col * mix(0.16, 0.5, weave) + vec3(mix(0.008, 0.03, weave));
+		METALLIC = 0.35;
+		ROUGHNESS = mix(0.34, 0.16, apex_wetness);
+		CLEARCOAT = 0.6;
+	} else if (finish == 3) {    // chrome
+		ALBEDO = mix(col, vec3(0.92), 0.18);
+		METALLIC = 1.0;
+		ROUGHNESS = 0.07;
+	}
+	EMISSION = accent * glow * 1.6;
 	if (scratch > 0.01) {
 		// Long thin gouges down to the carbon, denser with damage.
 		float lane = floor(obj_pos.y * 70.0 + obj_pos.x * 23.0);

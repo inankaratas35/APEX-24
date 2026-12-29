@@ -11,6 +11,7 @@ const LED := preload("res://shaders/rain_led.gdshader")
 static var _shared: Dictionary = {}
 
 var driver_index := 0
+var design: Dictionary = {}          # a player's CarCustom design, or the team's paint
 var _helmet: Node3D
 var _wheels: Array[Node3D] = []
 var _steer_pivots: Array[Node3D] = []
@@ -91,8 +92,9 @@ func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstanc
 	(parent if parent != null else self).add_child(mi)
 	return mi
 
-func setup(index: int) -> void:
+func setup(index: int, custom: Dictionary = {}) -> void:
 	driver_index = index
+	design = CarCustom.sanitize(custom)
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
@@ -112,7 +114,19 @@ func setup(index: int) -> void:
 	paint.set_shader_parameter("accent", team["accent"])
 	paint.set_shader_parameter("style", float(RosterData.TEAMS.find(team) % 3))
 
+	var rim_material: Material = shared["rim"]
+	var halo_material: Material = shared["carbon"]
+	if design["custom"]:
+		paint.set_shader_parameter("primary", design["primary"])
+		paint.set_shader_parameter("secondary", design["secondary"])
+		paint.set_shader_parameter("accent", design["accent"])
+		paint.set_shader_parameter("pattern", int(design["pattern"]))
+		paint.set_shader_parameter("finish", int(design["finish"]))
+		rim_material = _gloss(design["rim"], 0.9, 0.25)
+		halo_material = _gloss(design["accent"], 0.4, 0.2)
+
 	_paint = paint
+	_part(meshes["halo"], halo_material)
 	_part(meshes["paint"], paint)
 	_part(meshes["carbon"], shared["carbon"])
 	_part(meshes["suit"], shared["suit"])
@@ -167,7 +181,7 @@ func setup(index: int) -> void:
 		var spin := Node3D.new()
 		mirror.add_child(spin)
 		_tyres.append(_part(meshes[kind + "_tyre"], shared["tyre"], spin))
-		_part(meshes[kind + "_rim"], shared["rim"], spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_part(meshes[kind + "_rim"], rim_material, spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_wheels.append(spin)
 		parts.add(DamageModel.Zone.WHEEL_FL + i, pivot)
 		if front:
@@ -266,7 +280,7 @@ static func lit_leds(rpm: float) -> int:
 func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	_helmet = Node3D.new()
 	add_child(_helmet)
-	var color: Color = data["helmet_color"]
+	var color: Color = design["helmet"] if design["custom"] else data["helmet_color"]
 	var shell := StandardMaterial3D.new()
 	shell.albedo_color = color
 	shell.metallic = 0.3
@@ -281,7 +295,7 @@ func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	visor.size = Vector3(0.21, 0.065, 0.05)
 	_part(visor, shared["visor"], _helmet).position = Vector3(0, 0.78, -0.015)
 	var trim := StandardMaterial3D.new()
-	trim.albedo_color = color.inverted()
+	trim.albedo_color = design["helmet_trim"] if design["custom"] else color.inverted()
 	trim.roughness = 0.2
 	# Four helmet patterns: crest, double band, halo ring, twin fins.
 	match int(data["helmet"]):
@@ -326,13 +340,34 @@ func _label(text: String, size: int, color: Color, pos: Vector3, rot: Vector3, p
 		_holders[zone].add_child(l)
 
 func _build_decals(data: Dictionary, team: Dictionary) -> void:
-	var number := str(int(data["number"]))
-	var ink: Color = Color.WHITE if (team["primary"] as Color).get_luminance() < 0.55 else Color.BLACK
+	var custom: bool = design["custom"]
+	var number := str(number_shown())
+	var base: Color = design["primary"] if custom else team["primary"]
+	# Carbon and neon designs are dark whatever their colour.
+	if custom and (int(design["pattern"]) == 3 or int(design["pattern"]) == 5 or int(design["finish"]) == 2):
+		base = Color.BLACK
+	var ink: Color = Color.WHITE if base.get_luminance() < 0.55 else Color.BLACK
 	_label(number, 96, ink, Vector3(0, 0.60, -1.35), Vector3(-PI * 0.5 + 0.12, 0, 0), 0.0032)
+	if custom and design["tag"] != "":
+		for side in [-1.0, 1.0]:
+			_label(String(design["tag"]), 64, ink, Vector3(side * 0.838, 0.31, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0022,
+				DamageModel.Zone.SIDEPOD_L if side < 0.0 else DamageModel.Zone.SIDEPOD_R)
 	for side in [-1.0, 1.0]:
 		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.835, 0.45, 0.05), Vector3(0, side * PI * 0.5, 0), 0.0024,
 			DamageModel.Zone.SIDEPOD_L if side < 0.0 else DamageModel.Zone.SIDEPOD_R)
 		_label(number, 96, ink, Vector3(side * 0.548, 0.74, 2.26), Vector3(0, side * PI * 0.5, 0), 0.0030, DamageModel.Zone.REAR_WING)
+
+func number_shown() -> int:
+	if design["custom"] and int(design["number"]) > 0:
+		return int(design["number"])
+	return int(RosterData.driver(driver_index)["number"])
+
+static func _gloss(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.metallic = metallic
+	m.roughness = roughness
+	return m
 
 ## Translucent hologram look for cars that cannot be hit.
 func set_ghost(on: bool) -> void:

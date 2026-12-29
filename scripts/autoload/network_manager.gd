@@ -12,7 +12,7 @@ enum Mode { OFFLINE, HOST, CLIENT }
 
 var mode: Mode = Mode.OFFLINE
 var transport: NetworkTransport = ENetTransport.new()
-## peer_id -> {"driver": int, "ready": bool}
+## peer_id -> {"driver": int, "ready": bool, "custom": design}
 var players: Dictionary = {}
 ## peer_id -> latest input dictionary (host only)
 var inputs: Dictionary = {}
@@ -42,7 +42,7 @@ func host(listen_port: int) -> bool:
 	port = listen_port
 	multiplayer.multiplayer_peer = _peer
 	mode = Mode.HOST
-	players = {1: {"driver": GameState.local_driver, "ready": true}}
+	players = {1: {"driver": GameState.local_driver, "ready": true, "custom": Settings.custom_car.duplicate()}}
 	lobby_changed.emit()
 	return true
 
@@ -79,7 +79,7 @@ func _fail(key: String) -> void:
 		GameState.goto("menu")
 
 func _on_connected() -> void:
-	_hello.rpc_id(1, GameConfig.version(), GameState.local_driver)
+	_hello.rpc_id(1, GameConfig.version(), GameState.local_driver, Settings.custom_car)
 
 func _on_peer_disconnected(id: int) -> void:
 	if mode != Mode.HOST:
@@ -103,14 +103,14 @@ func free_driver(preferred: int, except_peer: int) -> int:
 	return preferred
 
 @rpc("any_peer", "reliable")
-func _hello(version: String, preferred: int) -> void:
+func _hello(version: String, preferred: int, custom: Dictionary) -> void:
 	if mode != Mode.HOST:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if version != GameConfig.version() or in_race or players.size() >= GameConfig.MAX_PLAYERS:
 		_peer.disconnect_peer(id)
 		return
-	players[id] = {"driver": free_driver(clampi(preferred, 0, 23), id), "ready": false}
+	players[id] = {"driver": free_driver(clampi(preferred, 0, 23), id), "ready": false, "custom": CarCustom.sanitize(custom)}
 	_broadcast_lobby()
 
 func _broadcast_lobby() -> void:
@@ -177,9 +177,11 @@ func start_race() -> bool:
 	if mode != Mode.HOST or not all_ready():
 		return false
 	var humans := {}
+	var designs := {}
 	for p in players:
 		humans[p] = players[p]["driver"]
-	var grid := GameState.build_grid(humans, GameState.config["ai_fill"], randi())
+		designs[p] = players[p].get("custom")
+	var grid := GameState.build_grid(humans, GameState.config["ai_fill"], randi(), designs)
 	loaded = {}
 	inputs = {}
 	_begin_race.rpc(GameState.config, grid)

@@ -101,6 +101,7 @@ godot --headless --path . res://tools/ghost_test.tscn
 godot --headless --path . res://tools/pad_test.tscn
 godot --headless --path . res://tools/debris_test.tscn             # fallen parts, launches, replication
 godot --headless --path . res://tools/contact_test.tscn            # balance, rollover, recovery / DNF
+godot --headless --path . res://tools/custom_test.tscn             # car designs, aero presets
 godot --headless --path . res://tools/net_test.tscn -- host 2      # plus two "-- client" processes
 godot --path . res://tools/bench.tscn                              # FPS on every preset
 ```

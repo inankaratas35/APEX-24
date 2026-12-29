@@ -5,6 +5,9 @@ var _showroom: Showroom
 var _root: Control
 var _info: VBoxContainer
 var _current := 0
+var _drivers: PanelContainer
+var _customizer: Customizer
+var _customize_button: Button
 
 func _ready() -> void:
 	_current = Settings.driver_index
@@ -26,6 +29,7 @@ func _ready() -> void:
 	left.add_child(grid)
 	_root.add_child(left)
 	UiKit.place(left, Control.PRESET_CENTER_LEFT, 20)
+	_drivers = left
 
 	var right := UiKit.panel(20)
 	_info = UiKit.vbox(8)
@@ -36,9 +40,36 @@ func _ready() -> void:
 	var back := UiKit.button(Loc.t("back"), func() -> void: GameState.goto("menu"), 200, true)
 	_root.add_child(back)
 	UiKit.place(back, Control.PRESET_BOTTOM_RIGHT, 24)
+	_customize_button = UiKit.button(Loc.t("customize"), toggle_customizer, 300, true)
+	_root.add_child(_customize_button)
+	UiKit.place(_customize_button, Control.PRESET_CENTER_BOTTOM, 24)
 	_select(_current)
-	(_root.get_node("Pad") as PadFocus).back = func() -> void: GameState.goto("menu")
+	(_root.get_node("Pad") as PadFocus).back = _back
 	(grid.get_child(_current) as Button).grab_focus.call_deferred()
+
+func _back() -> void:
+	if _customizer != null:
+		toggle_customizer()
+	else:
+		GameState.goto("menu")
+
+## Swaps the driver list for the design panel and back.
+func toggle_customizer() -> void:
+	if _customizer == null:
+		_customizer = Customizer.new()
+		_customizer.setup(_current)
+		_customizer.changed.connect(func() -> void: _showroom.show_car(_current))
+		_root.add_child(_customizer)
+		UiKit.place(_customizer, Control.PRESET_CENTER_LEFT, 20)
+		_drivers.visible = false
+		_customize_button.text = Loc.t("choose_driver")
+		PadFocus.focus_first(_customizer)
+	else:
+		_customizer.queue_free()
+		_customizer = null
+		_drivers.visible = true
+		_customize_button.text = Loc.t("customize")
+		_customize_button.grab_focus()
 
 func _select(index: int) -> void:
 	_current = index
@@ -50,7 +81,7 @@ func _select(index: int) -> void:
 		c.queue_free()
 	var d := RosterData.driver(index)
 	var team := RosterData.team_of(index)
-	_info.add_child(UiKit.label("#%d" % d["number"], 56, (team["primary"] as Color).lightened(0.25)))
+	_info.add_child(UiKit.label("#%d" % (Settings.custom_car["number"] if Settings.custom_car["custom"] and Settings.custom_car["number"] > 0 else d["number"]), 56, (team["primary"] as Color).lightened(0.25)))
 	_info.add_child(UiKit.label(d["name"], 30))
 	_info.add_child(UiKit.label("%s: %s" % [Loc.t("team"), team["name"]], 20, UiKit.DIM))
 	_info.add_child(UiKit.label(Loc.t("performance"), 16, UiKit.DIM))

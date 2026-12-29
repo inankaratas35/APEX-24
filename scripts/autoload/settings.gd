@@ -35,6 +35,7 @@ var volume_weather := 0.7
 var fullscreen := false
 var last_address := ""
 var driver_index := 0
+var custom_car: Dictionary = CarCustom.defaults()     # user://custom_car.cfg
 # Driving assists.
 var traction := 2            # 0 off, 1 medium, 2 full
 var stability := true
@@ -52,6 +53,7 @@ var pit_assist := true
 func _ready() -> void:
 	_setup_input()
 	load_settings()
+	custom_car = CarCustom.load_file()
 	apply_audio()
 
 ## Driving aids as shipped, in memory only: tests must not depend on the saved file.
@@ -68,6 +70,7 @@ func use_default_assists() -> void:
 	racing_line = 0
 	turn_icon = true
 	start_tyre = -1
+	custom_car = CarCustom.defaults()
 
 func apply_audio() -> void:
 	AudioBank.apply_mix(volume, volume_engine, volume_effects, volume_weather)
