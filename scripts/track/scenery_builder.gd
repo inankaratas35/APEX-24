@@ -10,6 +10,7 @@ const BASE_TREES := 22000.0
 
 var t: TrackGenerator
 var _rng := RandomNumberGenerator.new()
+var verge := VergeGrass.new()
 var _vegetation: Array[MultiMeshInstance3D] = []
 var _roadside: Array[MultiMeshInstance3D] = []   # near enough to shade the road
 const ROADSIDE := 30.0                           # metres beyond the run-off
@@ -28,6 +29,8 @@ func build(track: TrackGenerator) -> void:
 	_build_grandstands()
 	_build_fences_and_poles()
 	_build_landmarks()
+	add_child(verge)
+	_build_verge()
 	Settings.graphics_changed.connect(apply_graphics)
 	apply_graphics()
 
@@ -45,6 +48,12 @@ func apply_graphics() -> void:
 		lamp.visible = Settings.gfx["lamps"]
 	for mmi in _crowd:
 		mmi.visible = reach > 0.5
+	verge.apply(clampf((float(Settings.gfx["trees"]) - 3000.0) / 13000.0, 0.0, 1.0), reach)
+
+## Short grass belongs to the green places: not tarmac run-offs, and not the deserts.
+func _build_verge() -> void:
+	if not String(t.data["biome"]) in ["coast", "city", "desert", "canyon"]:
+		verge.build(t, Color(0.035, 0.065, 0.022))
 
 ## The chunks of plants close enough to the road to throw shadows on it.
 func roadside_vegetation() -> Array:
@@ -107,10 +116,10 @@ func _ground_color() -> Color:
 		"canyon": return Color(0.48, 0.19, 0.08)
 		"city": return Color(0.05, 0.055, 0.065)
 		"coast": return Color(0.30, 0.27, 0.20)
-		"alpine": return Color(0.16, 0.22, 0.12)
-		"moor": return Color(0.17, 0.20, 0.08)
-		"sakura": return Color(0.16, 0.26, 0.09)
-		_: return Color(0.07, 0.15, 0.05)
+		"alpine": return Color(0.16, 0.21, 0.13)
+		"moor": return Color(0.17, 0.19, 0.10)
+		"sakura": return Color(0.17, 0.24, 0.12)
+		_: return Color(0.09, 0.14, 0.066)
 
 func _build_terrain() -> void:
 	var cell := 9.0
@@ -160,10 +169,7 @@ func _build_terrain() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.95
-	mesh.surface_set_material(0, mat)
+	mesh.surface_set_material(0, RoadBuilder.ground_material(Color.WHITE, 0.3 if t.data["biome"] == "city" else 0.85))
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC

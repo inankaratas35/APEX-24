@@ -20,12 +20,16 @@ static func commit(st: SurfaceTool, material: Material = null, tangents: bool = 
 	return mesh
 
 static func tri(st: SurfaceTool, p: Array, n: Array, uv: Array, color: Color = Color.WHITE) -> void:
+	shaded_tri(st, p, n, uv, [color, color, color])
+
+## A triangle with its own colour at each corner.
+static func shaded_tri(st: SurfaceTool, p: Array, n: Array, uv: Array, colors: Array) -> void:
 	var order := [0, 1, 2]
 	var face: Vector3 = (p[2] - p[0]).cross(p[1] - p[0])
 	if face.dot(n[0] + n[1] + n[2]) < 0.0:
 		order = [0, 2, 1]
 	for i in order:
-		st.set_color(color)
+		st.set_color(colors[i])
 		st.set_normal(n[i])
 		st.set_uv(uv[i])
 		st.add_vertex(p[i])
@@ -33,6 +37,10 @@ static func tri(st: SurfaceTool, p: Array, n: Array, uv: Array, color: Color = C
 static func quad(st: SurfaceTool, p: Array, n: Array, uv: Array, color: Color = Color.WHITE) -> void:
 	tri(st, [p[0], p[1], p[2]], [n[0], n[1], n[2]], [uv[0], uv[1], uv[2]], color)
 	tri(st, [p[0], p[2], p[3]], [n[0], n[2], n[3]], [uv[0], uv[2], uv[3]], color)
+
+static func shaded_quad(st: SurfaceTool, p: Array, n: Array, uv: Array, colors: Array) -> void:
+	shaded_tri(st, [p[0], p[1], p[2]], [n[0], n[1], n[2]], [uv[0], uv[1], uv[2]], [colors[0], colors[1], colors[2]])
+	shaded_tri(st, [p[0], p[2], p[3]], [n[0], n[2], n[3]], [uv[0], uv[2], uv[3]], [colors[0], colors[2], colors[3]])
 
 static func flat_quad(st: SurfaceTool, p: Array, outward: Vector3, color: Color = Color.WHITE, uv_scale: float = 1.0) -> void:
 	var u: Vector3 = p[1] - p[0]

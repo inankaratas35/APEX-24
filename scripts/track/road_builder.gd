@@ -4,6 +4,7 @@ extends Node3D
 
 const ASPHALT := preload("res://shaders/asphalt.gdshader")
 const KERB_SHADER := preload("res://shaders/kerb.gdshader")
+const GROUND := preload("res://shaders/ground.gdshader")
 const CHUNK := 40
 
 var t: TrackGenerator
@@ -18,6 +19,38 @@ static func flat_material(color: Color, rough: float = 0.9, metal: float = 0.0, 
 		m.emission = color
 		m.emission_energy_multiplier = emission
 	return m
+
+## Grass, sand or gravel.  `color` is given as on screen, like flat_material's.
+static func ground_material(color: Color, variation: float = 1.0, pebbles: float = 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = GROUND
+	m.set_shader_parameter("tint", color)
+	m.set_shader_parameter("variation", variation)
+	m.set_shader_parameter("pebbles", pebbles)
+	m.set_shader_parameter("detail_normal", TextureFactory.normal_map("ground"))
+	return m
+
+## The road itself.  Each vertex carries the braking done there (red) and where the racing
+## line runs (green), for the shader to lay rubber by.
+func _road_strip(st: SurfaceTool, from: int, to: int, x0: float, x1: float, braking: PackedFloat32Array) -> void:
+	for i in range(from, to):
+		var j := (i + 1) % t.count
+		var near := Color(braking[i], clampf(t.line[i] / t.half_width * 0.5 + 0.5, 0.0, 1.0), 0.0)
+		var far := Color(braking[j], clampf(t.line[j] / t.half_width * 0.5 + 0.5, 0.0, 1.0), 0.0)
+		var v0 := i * t.step
+		var v1 := (i + 1) * t.step
+		MeshUtil.shaded_quad(st, [_edge(i, x0, 0.0), _edge(i, x1, 0.0), _edge(j, x1, 0.0), _edge(j, x0, 0.0)],
+			[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(x0, v0), Vector2(x1, v0), Vector2(x1, v1), Vector2(x0, v1)], [near, near, far, far])
+
+func _braking_zones() -> PackedFloat32Array:
+	var planner := RacingLineRenderer.new()
+	planner.plan(t)
+	var out := PackedFloat32Array()
+	out.resize(t.count)
+	for i in t.count:
+		out[i] = planner.braking_at(i * t.step)
+	planner.free()
+	return out
 
 func _add(st: SurfaceTool, material: Material, tangents: bool = true, shadows: bool = false) -> void:
 	var mesh := MeshUtil.commit(st, material, tangents)
@@ -55,13 +88,18 @@ func build(track: TrackGenerator) -> void:
 	asphalt.set_shader_parameter("grain_normal", TextureFactory.normal_map("asphalt"))
 	asphalt.set_shader_parameter("ripple_normal", TextureFactory.normal_map("ripple"))
 	asphalt.set_shader_parameter("half_width", t.half_width)
+	var braking := _braking_zones()
 	var kerb := ShaderMaterial.new()
 	kerb.shader = KERB_SHADER
 	kerb.set_shader_parameter("paint_normal", TextureFactory.normal_map("kerb"))
 	var street: bool = t.data["biome"] == "coast" or t.data["biome"] == "city"
 	var sandy: bool = t.data["biome"] == "desert" or t.data["biome"] == "canyon"
-	var grass := flat_material(Color(0.62, 0.46, 0.26) if sandy else Color(0.10, 0.22, 0.07))
-	var gravel := flat_material(Color(0.46, 0.39, 0.28))
+	if sandy:
+		asphalt.set_shader_parameter("dust_color", Color(0.62, 0.48, 0.30))
+	elif street:
+		asphalt.set_shader_parameter("dust_color", Color(0.40, 0.40, 0.40))
+	var grass := ground_material(Color(0.62, 0.46, 0.26) if sandy else Color(0.19, 0.26, 0.12), 0.6 if sandy else 1.0)
+	var gravel := ground_material(Color(0.46, 0.39, 0.28), 0.3, 1.0)
 	var tarmac := flat_material(Color(0.09, 0.09, 0.10), 0.7)
 	var wall := flat_material(Color(0.72, 0.73, 0.76), 0.55, 0.3)
 	var wall_trim := flat_material(Color(0.75, 0.05, 0.05), 0.5)
@@ -74,7 +112,7 @@ func build(track: TrackGenerator) -> void:
 		for seg in 4:
 			var x0 := -hw + hw * 0.5 * seg
 			var x1 := x0 + hw * 0.5
-			_ribbon(road, from, to, func(_i: int) -> float: return x0, func(_i: int) -> float: return x1, 0.0)
+			_road_strip(road, from, to, x0, x1, braking)
 		_add(road, asphalt)
 
 		var kerbs := MeshUtil.begin()

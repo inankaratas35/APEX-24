@@ -1,6 +1,6 @@
 class_name RacingLineRenderer
 extends MultiMeshInstance3D
-## Chevrons on the racing line: green for full throttle, yellow to ease off, red to brake.
+## Blocks laid on the racing line: green for full throttle, yellow to ease off, red to brake.
 ## Red also arrives early when this car is going too fast to make what is ahead.
 ## `plan`, `refresh` and `severity` work without a renderer.
 
@@ -8,6 +8,8 @@ enum Mode { FULL, CORNERS, OFF }
 enum { GO, EASE, BRAKE }
 
 const SPACING := 4.5
+const BLOCK := Vector2(1.1, 1.8)  # width and length of each block on the line
+const OPACITY := 0.32             # the tarmac shows through
 const ROUTE_LEAD := 300.0         # metres before the pit entry where the guide peels off
 const ROUTE_SPACING := 4.0
 const ROUTE_COLOR := Color("19e6ff")
@@ -18,10 +20,11 @@ const COLORS := [Color("00ff66"), Color("ffd500"), Color("ff2424")]
 const SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
+uniform float opacity = 0.95;
 void fragment() {
 	float fade = 1.0 - smoothstep(230.0, 420.0, length(VERTEX));
 	ALBEDO = COLOR.rgb * 0.72;      // keeps the hues saturated through tonemapping
-	ALPHA = COLOR.a * 0.95 * fade;
+	ALPHA = COLOR.a * opacity * fade;
 }
 """
 
@@ -69,6 +72,14 @@ func plan(generator: TrackGenerator) -> void:
 			_static[i] = EASE
 		else:
 			_static[i] = GO
+
+## Share of braking among the blocks around arc length `s`, 0..1.
+func braking_at(s: float) -> float:
+	var at := index_of(s)
+	var hits := 0
+	for n in range(-3, 4):
+		hits += 1 if _static[posmod(at + n, amount)] == BRAKE else 0
+	return hits / 7.0
 
 ## What this car can really do along the racing line, with a little in hand: corner speed
 ## from the same tyre and wing figures as the physics, and braking zones that fit them.
@@ -217,10 +228,16 @@ func build(generator: TrackGenerator) -> void:
 	material.shader = shader
 	material.render_priority = 1
 	var chevron := MeshUtil.commit(st, material, false)
+	var flat := MeshUtil.begin()
+	var half := BLOCK * 0.5
+	MeshUtil.flat_quad(flat, [Vector3(-half.x, 0, -half.y), Vector3(half.x, 0, -half.y), Vector3(half.x, 0, half.y), Vector3(-half.x, 0, half.y)], Vector3.UP)
+	var see_through := material.duplicate() as ShaderMaterial
+	see_through.set_shader_parameter("opacity", OPACITY)
+	var block := MeshUtil.commit(flat, see_through, false)
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.use_colors = true
-	multi.mesh = chevron
+	multi.mesh = block
 	multi.instance_count = amount
 	for i in amount:
 		var s := i * spacing

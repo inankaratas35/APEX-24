@@ -304,6 +304,25 @@ func _staged(race: Node, tag: String) -> void:
 		_look(race, car, Vector3(-9.0, 7.0, 16.0), 1.0)
 		await _frames(30)
 		await _capture(tag + "_wide")
+		# Still close-ups of the surfaces: a braking zone from above, and the verge.
+		Settings.gfx["motion_blur"] = false
+		Settings.graphics_changed.emit()
+		var line := RacingLineRenderer.new()
+		line.plan(race.track)
+		var zone := 100.0
+		while zone < race.track.length - 100.0 and line.braking_at(zone) < 0.99:
+			zone += 4.0
+		line.free()
+		race.guide.visible = false
+		race.rig._blur_rect.visible = false
+		car.place(race.track.point_at(zone + 300.0), race.track.yaw_at(zone + 300.0))
+		var camera: Camera3D = race.rig.camera
+		camera.fov = 62.0
+		for entry in [["_ground", -12.0, 0.0, 6.0, 14.0, 0.0], ["_verge", -2.0, 5.0, 0.7, 6.0, 9.0]]:
+			camera.global_position = race.track.point_at(zone + entry[1], entry[2]) + Vector3.UP * entry[3]
+			camera.look_at(race.track.point_at(zone + entry[4], entry[5]))
+			await _frames(30)
+			await _capture(tag + entry[0])
 	elif shot == "pitentry":
 		_clear_road(race)
 		car.pit_request = true

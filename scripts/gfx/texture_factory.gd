@@ -20,6 +20,11 @@ static func _normal_from_height(size: int, strength: float, height: Callable) ->
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
+## As above, from noise whose opposite edges meet.
+static func _normal_from_seamless(size: int, strength: float, noise: FastNoiseLite) -> ImageTexture:
+	var source := noise.get_seamless_image(size, size)
+	return _normal_from_height(size, strength, func(x: int, y: int) -> float: return source.get_pixel(x, y).r * 2.0)
+
 static func _noise(freq: float, seed_value: int) -> FastNoiseLite:
 	var n := FastNoiseLite.new()
 	n.seed = seed_value
@@ -33,8 +38,14 @@ static func normal_map(kind: String) -> ImageTexture:
 	var tex: ImageTexture
 	match kind:
 		"asphalt":
-			var n := _noise(0.22, 7)
-			tex = _normal_from_height(256, 2.2, func(x: int, y: int) -> float: return n.get_noise_2d(x, y))
+			# Packed stones: cells of aggregate.
+			var stones := _noise(0.09, 7)
+			stones.noise_type = FastNoiseLite.TYPE_CELLULAR
+			tex = _normal_from_seamless(256, 2.0, stones)
+		"ground":
+			var clumps := _noise(0.07, 19)
+			clumps.fractal_octaves = 4
+			tex = _normal_from_seamless(256, 4.0, clumps)
 		"carbon":
 			tex = _normal_from_height(128, 1.6, func(x: int, y: int) -> float:
 				var cx := int(x / 8.0)

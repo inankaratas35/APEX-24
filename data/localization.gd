@@ -163,7 +163,7 @@ const S := {
 	"ghost_off": ["Kapalı (Tam Temas)", "Off (Full Contact)"],
 	"troll_shield": ["TROLL KORUMASI: HAYALET MODU", "ANTI-TROLL: GHOST MODE"],
 	"steer_sensitivity": ["Direksiyon Hassasiyeti", "Steering Sensitivity"],
-	"racing_line": ["Yarış Çizgisi (gaz / fren okları)", "Racing Line (throttle / brake arrows)"],
+	"racing_line": ["Yarış Çizgisi (gaz / fren blokları)", "Racing Line (throttle / brake blocks)"],
 	"line_full": ["Tam", "Full"],
 	"line_corners": ["Sadece Virajlar", "Corners Only"],
 	"turn_icon": ["Viraj Uyarı İkonu", "Upcoming Turn Icon"],

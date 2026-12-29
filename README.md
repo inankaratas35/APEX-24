@@ -46,7 +46,7 @@ size, and whether it shakes on a hard knock.
 
 ## Finding your way
 
-- **Racing line:** chevrons on the road, green for full throttle, yellow to ease off, red to brake. Red
+- **Racing line:** see-through blocks on the road, green for full throttle, yellow to ease off, red to brake. Red
   comes earlier when you arrive too fast.
 - **Corners:** chevron walls on the outside of every turn, 150 / 100 / 50 m braking boards before the
   heavy ones, and a HUD arrow with the distance.
@@ -113,6 +113,7 @@ godot --headless --path . res://tools/smoke_test.tscn -- all 1     # 10 tracks, 
 godot --headless --path . res://tools/handling_test.tscn           # real keyboard and gamepad events
 godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends
 godot --headless --path . res://tools/input_test.tscn
+godot --headless --path . res://tools/ground_test.tscn            # tarmac rubber, textured verge, short grass, guide blocks
 godot --headless --path . res://tools/light_test.tscn             # clear-weather sun, shade, haze, roadside shadows
 godot --headless --path . res://tools/hud_test.tscn               # what is on screen when, layout, one message at a time
 godot --headless --path . res://tools/guide_test.tscn              # corner and pit guidance, box crew

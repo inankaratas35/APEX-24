@@ -12,7 +12,7 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - [x] 3. Araç modeli
 - [x] 4. HUD
 - [x] 5. Işık, gökyüzü, renk
-- [ ] 6. Asfalt ve zemin
+- [x] 6. Asfalt ve zemin
 - [ ] 7. Ağaçlar ve pist kenarı
 - [ ] 8. Yağmur atmosferi, ıslak yol
 - [ ] 9. Kırmızı arka ışık, bloom, sprey
@@ -63,3 +63,16 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - Bulutlar: gri alt, aydınlık üst, ince yerde parlak kenar. Kuru asfaltta alçak güneşte geniş parlama.
 - Güneşli, 24 araç, 1600x900: Orta 196, Yüksek 164, Ultra 139 FPS.
 - Test: `tools/light_test.tscn`. Sabit açılı çekim: `tools/screenshot.tscn -- <klasör> light 0 sunny 3`.
+
+### ADIM 6 notları
+- Asfalt: ince taş dokusu, yavaş ton farkları, dikdörtgen yamalar (derz çizgili), yarış çizgisinde koyulaşma,
+  frenleme bölgelerinde lastik izleri, çizgi dışında lastik kırıntısı, kenarda toz. Hepsi dünya konumundan
+  hesaplandığı için tekrar eden desen yok; normal haritaları artık dikişsiz.
+- Zemin (`shaders/ground.gdshader`): çim, kum ve çakılda renk yamaları, kuruyan bölgeler, kabartı; yeşiller soluk.
+- Yol kenarında kısa instanced çim (`scripts/track/verge_grass.gd`); yeşil pistlerde, yalnız yakında (70 m),
+  pit yolunda ve çakılda yok. Düşük ve Düşük-Orta ayarlarda kapalı/seyrek.
+- Yarış çizgisi: yola yatık, aralıklı, yarı saydam bloklar (yeşil/sarı/kırmızı). Pit rehberi ok olarak kaldı.
+  Ayarlardan kapatma zaten vardı.
+- Hazır CC0 doku gerekmedi.
+- Güneşli, 24 araç: Orta 174, Yüksek 139, Ultra 121 FPS.
+
