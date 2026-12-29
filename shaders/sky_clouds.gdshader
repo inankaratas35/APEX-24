@@ -74,8 +74,11 @@ void sky() {
 			if (d > 0.001) {
 				// One light tap towards the sun gives self shadowing.
 				float toward = cloud_density(p + sun_dir * 0.25, min(h + 0.2, 1.0));
-				vec3 c = mix(cloud_dark, cloud_light * (0.7 + 0.3 * sun_col), clamp(1.0 - toward * 1.4 + h * 0.3, 0.0, 1.0));
+				// Grey bellies, lit tops, and a bright rim where the cloud is thin.
+				vec3 c = mix(cloud_dark, cloud_light * (0.55 + 0.55 * sun_col), clamp(0.75 - toward * 1.3 + h * 0.75, 0.0, 1.0));
 				c += sun_col * pow(sun_amount, 12.0) * (1.0 - toward) * 0.5 * sun_glow;
+				float rim = 1.0 - smoothstep(0.02, 0.45, d);
+				c += sun_col * rim * (0.12 + 0.75 * pow(sun_amount, 5.0)) * sun_glow;
 				float a = 1.0 - exp(-d * dt * 14.0);
 				light += c * a * transmittance;
 				transmittance *= 1.0 - a;

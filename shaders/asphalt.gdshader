@@ -34,7 +34,8 @@ void fragment() {
 	float patches = noise(world_pos.xz * 0.11);
 	vec3 col = vec3(0.055 + 0.03 * grain + 0.018 * patches);
 	// Rubbered-in racing groove.
-	col *= 1.0 - 0.28 * exp(-pow(UV.x / (half_width * 0.45), 2.0)) * (0.6 + 0.4 * noise(vec2(UV.x * 3.0, UV.y * 0.05)));
+	float groove = exp(-pow(UV.x / (half_width * 0.45), 2.0)) * (0.6 + 0.4 * noise(vec2(UV.x * 3.0, UV.y * 0.05)));
+	col *= 1.0 - 0.28 * groove;
 	float line = step(half_width - 0.35, abs(UV.x)) * step(abs(UV.x), half_width - 0.12);
 	col = mix(col, vec3(0.75), line);
 
@@ -44,8 +45,9 @@ void fragment() {
 	// Without screen-space reflections a mirror-smooth road only shows the bright sky,
 	// so keep it rougher and darker there (apex_fake_gloss is high in that case).
 	float no_ssr = step(0.2, apex_fake_gloss);
-	ROUGHNESS = mix(mix(0.88, mix(0.16, 0.3, no_ssr), wet), mix(0.02, 0.1, no_ssr), puddle);
-	SPECULAR = mix(0.4, mix(0.85, 0.5, no_ssr), wet);
+	// Dry tarmac keeps a broad sheen under a low sun, most where the rubber has polished it.
+	ROUGHNESS = mix(mix(0.82 - 0.16 * groove, mix(0.16, 0.3, no_ssr), wet), mix(0.02, 0.1, no_ssr), puddle);
+	SPECULAR = mix(0.28, mix(0.85, 0.5, no_ssr), wet);
 	METALLIC = 0.35 * puddle * (1.0 - no_ssr);
 
 	vec3 grain_n = texture(grain_normal, world_pos.xz * 0.45).rgb;

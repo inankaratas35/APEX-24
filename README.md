@@ -113,6 +113,7 @@ godot --headless --path . res://tools/smoke_test.tscn -- all 1     # 10 tracks, 
 godot --headless --path . res://tools/handling_test.tscn           # real keyboard and gamepad events
 godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends
 godot --headless --path . res://tools/input_test.tscn
+godot --headless --path . res://tools/light_test.tscn             # clear-weather sun, shade, haze, roadside shadows
 godot --headless --path . res://tools/hud_test.tscn               # what is on screen when, layout, one message at a time
 godot --headless --path . res://tools/guide_test.tscn              # corner and pit guidance, box crew
 godot --headless --path . res://tools/damage_test.tscn

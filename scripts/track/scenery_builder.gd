@@ -11,6 +11,8 @@ const BASE_TREES := 22000.0
 var t: TrackGenerator
 var _rng := RandomNumberGenerator.new()
 var _vegetation: Array[MultiMeshInstance3D] = []
+var _roadside: Array[MultiMeshInstance3D] = []   # near enough to shade the road
+const ROADSIDE := 30.0                           # metres beyond the run-off
 var _ranged: Array = []          # [MultiMeshInstance3D, base visibility range]
 var _lamps: Array[OmniLight3D] = []
 var _crowd: Array[MultiMeshInstance3D] = []
@@ -32,9 +34,10 @@ func build(track: TrackGenerator) -> void:
 func apply_graphics() -> void:
 	var fraction := clampf(float(Settings.gfx["trees"]) / MAX_TREES, 0.0, 1.0)
 	var reach := float(Settings.gfx["draw"])
-	var shadows := int(Settings.gfx["shadows"]) >= 4
+	var quality := int(Settings.gfx["shadows"])
 	for mmi in _vegetation:
 		mmi.multimesh.visible_instance_count = int(mmi.multimesh.instance_count * fraction)
+		var shadows := quality >= 4 or (quality >= 3 and _roadside.has(mmi))
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for entry in _ranged:
 		(entry[0] as MultiMeshInstance3D).visibility_range_end = float(entry[1]) * reach
@@ -42,6 +45,20 @@ func apply_graphics() -> void:
 		lamp.visible = Settings.gfx["lamps"]
 	for mmi in _crowd:
 		mmi.visible = reach > 0.5
+
+## The chunks of plants close enough to the road to throw shadows on it.
+func roadside_vegetation() -> Array:
+	return _roadside
+
+func vegetation() -> Array:
+	return _vegetation
+
+func _by_the_road(at: Vector3) -> bool:
+	var reach := t.half_width + t._runoff_width() + ROADSIDE
+	for i in t.samples_near(at, reach):
+		if Vector2(at.x - t.pos[i].x, at.z - t.pos[i].z).length() < reach:
+			return true
+	return false
 
 # ---------------------------------------------------------------- terrain
 
@@ -254,7 +271,7 @@ func _scatter(mesh: Mesh, transforms: Array, colors: Array, range_end: float, sh
 	var chunks := {}
 	for i in transforms.size():
 		var o: Vector3 = (transforms[i] as Transform3D).origin
-		var key := Vector2i(floori(o.x / CHUNK_SIZE), floori(o.z / CHUNK_SIZE))
+		var key := Vector3i(floori(o.x / CHUNK_SIZE), floori(o.z / CHUNK_SIZE), int(vegetation and _by_the_road(o)))
 		if not chunks.has(key):
 			chunks[key] = [[], []]
 		chunks[key][0].append(transforms[i])
@@ -265,6 +282,8 @@ func _scatter(mesh: Mesh, transforms: Array, colors: Array, range_end: float, sh
 		made.append(mmi)
 		if vegetation:
 			_vegetation.append(mmi)
+			if key.z == 1:
+				_roadside.append(mmi)
 	return made
 
 func _build_vegetation() -> void:

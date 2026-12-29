@@ -2,7 +2,7 @@ extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
-##       corner | pitentry | crew | debris | custom | troll | hud | hud
+##       corner | pitentry | crew | debris | custom | troll | hud | light
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
 var out_dir := "user://"
@@ -148,7 +148,7 @@ func _run(track: int, weather: String) -> void:
 		return
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll"]
+	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -272,6 +272,38 @@ func _staged(race: Node, tag: String) -> void:
 			_drive_to(race, fposmod(float(corner["start_s"]) - entry[1], t.length), entry[2])
 			await _frames(40)
 			await _capture(tag + "_" + entry[0])
+	elif shot == "light":
+		# Fixed places, so before and after line up: a plain stretch, into the sun, sun behind.
+		_clear_road(race)
+		race.hud.visible = false
+		# LIGHT_TONEMAP=2 or 3 compares Filmic and ACES on the same frames.
+		if OS.get_environment("LIGHT_TONEMAP") != "":
+			race.env.environment.tonemap_mode = int(OS.get_environment("LIGHT_TONEMAP"))
+		var sun: Vector3 = race.env.sun.global_basis.z
+		var toward := Vector2(sun.x, sun.z).normalized()
+		var best := [-2.0, 0.0]
+		var worst := [2.0, 0.0]
+		for i in range(0, t.count, 4):
+			var ahead := Vector2(t.tangent[i].x, t.tangent[i].z).normalized().dot(toward)
+			var s: float = i * t.step
+			if ahead > best[0]:
+				best = [ahead, s]
+			if ahead < worst[0]:
+				worst = [ahead, s]
+		for entry in [["stretch", 120.0], ["into_sun", best[1]], ["sun_behind", worst[1]], ["woods", t.length * 0.62]]:
+			_drive_to(race, entry[1], 60.0)
+			for view in [["tcam", 1], ["chase", 0]]:
+				race.rig.mode = view[1]
+				race.rig.set_process(true)
+				await _frames(60)
+				await _capture("%s_%s_%s" % [tag, entry[0], view[0]])
+		_drive_to(race, 150.0, 0.0)
+		_look(race, car, Vector3(-4.2, 1.5, -4.6), 0.4)
+		await _frames(30)
+		await _capture(tag + "_car")
+		_look(race, car, Vector3(-9.0, 7.0, 16.0), 1.0)
+		await _frames(30)
+		await _capture(tag + "_wide")
 	elif shot == "pitentry":
 		_clear_road(race)
 		car.pit_request = true

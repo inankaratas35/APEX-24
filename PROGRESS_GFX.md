@@ -11,7 +11,7 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - [x] 2. Kamera (T-cam varsayılan)
 - [x] 3. Araç modeli
 - [x] 4. HUD
-- [ ] 5. Işık, gökyüzü, renk
+- [x] 5. Işık, gökyüzü, renk
 - [ ] 6. Asfalt ve zemin
 - [ ] 7. Ağaçlar ve pist kenarı
 - [ ] 8. Yağmur atmosferi, ıslak yol
@@ -54,3 +54,12 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - Vurgu rengi oyuncunun araç rengi. Ayarlar > Genel: Tam / Sade (varsayılan) / Kapalı, boyut %80-130, sarsılma.
 - "Kapalı" modda yalnızca start ışıkları kalır.
 - Test: `tools/hud_test.tscn`. Ekran görüntüsü: `tools/screenshot.tscn -- <klasör> hud 0 sunny 3` (HUD_SIZE=1920x1080).
+
+### ADIM 5 notları
+- Güneşli: güneş 24° ve sıcak; gölge ortam ışığı maviye çekildi; uzak pus (aerial perspective) ve güneşe doğru parıltı.
+- Ton eşleme: güneşli görünümde Filmic (ACES ile yan yana karşılaştırıldı: siyahlar daha az kapanıyor, parlaklar
+  daha yumuşak). Yağmur/gece/bulutlu/gün batımı ACES'te kaldı. AgX Godot 4.3'te yok.
+- Yol kenarındaki ağaçlar Yüksek ayarda da gölge veriyor (arkadaki orman yalnız Ultra). Gölge kenarı yumuşatıldı.
+- Bulutlar: gri alt, aydınlık üst, ince yerde parlak kenar. Kuru asfaltta alçak güneşte geniş parlama.
+- Güneşli, 24 araç, 1600x900: Orta 196, Yüksek 164, Ultra 139 FPS.
+- Test: `tools/light_test.tscn`. Sabit açılı çekim: `tools/screenshot.tscn -- <klasör> light 0 sunny 3`.
