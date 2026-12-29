@@ -36,7 +36,7 @@ func _setup() -> void:
 			_finish(false, "network failure: " + key))
 	if role == "host":
 		GameState.local_driver = 0
-		GameState.config = {"track": 3, "laps": 2, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true, "damage": 2, "ghost_mode": true}
+		GameState.config = {"track": 3, "laps": 2, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true, "damage": 2, "ghost_rule": 0}
 		if not Net.host(PORT):
 			_finish(false, "could not host")
 	else:

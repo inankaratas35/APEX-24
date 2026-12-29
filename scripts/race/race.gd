@@ -18,7 +18,7 @@ var weather_fx: WeatherFx
 var debris: DebrisPool
 var guide: RacingLineRenderer
 var pit: PitSystem
-var ghosts: GhostSystem
+var ghosts: SmartGhostDirector
 var damage_mode: int = DamageModel.Mode.STANDARD
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
@@ -41,6 +41,7 @@ var _reset_cooldown := 0.0
 var _end_delay := 0.0
 var _closed := false
 var _scrape := 0.0
+var _warned_troll := false
 var _pit_seen: Array[int] = []
 var _crews: Dictionary = {}       # car index -> PitCrewDuo
 var _beacon: PitBeacon
@@ -62,7 +63,7 @@ func _ready() -> void:
 	env.setup(config["weather"], data.get("sunset", false))
 	track.compute_speed_profile(1.0)
 	pit = PitSystem.new(track)
-	ghosts = GhostSystem.new(track, bool(config.get("ghost_mode", true)))
+	ghosts = SmartGhostDirector.new(track, int(config.get("ghost_rule", SmartGhostDirector.Rule.SMART)))
 
 	damage_mode = int(config.get("damage", DamageModel.Mode.STANDARD))
 	if visuals:
@@ -415,6 +416,7 @@ func _apply_condition_state(i: int, state: Dictionary) -> void:
 	car.tyres.wear = state["wear"]
 	var before := car.pit_state
 	car.ghost = state["ghost"]
+	car.troll_timer = 0.5 if state["troll"] else 0.0
 	car.pit_state = state["pit"]
 	car.pit_timer = state["pit_timer"]
 	if i != local_index:
@@ -547,6 +549,10 @@ func _process(delta: float) -> void:
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
 		_present_pit(i, car)
 	_pulse_pit_box()
+	var trolled := me.troll_timer > 0.0
+	if trolled and not _warned_troll:
+		hud.show_banner(Loc.t("troll_shield"), 2.5)
+	_warned_troll = trolled
 	_place_beacon()
 	var sheltered := track.in_tunnel(me.s)
 	weather_fx.update_weather(rig.camera, 0.0 if sheltered else env.rain)

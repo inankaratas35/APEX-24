@@ -1,30 +1,39 @@
-class_name GhostSystem
+class_name SmartGhostDirector
 extends RefCounted
-## Ghost mode: when three or more cars are caught in a pile-up, cars there (and cars about to
-## arrive) pass through each other.  Host only; clients receive the flag.  Barriers stay solid.
+## Decides who passes through whom.  SMART catches a car about to ram another one and ghosts
+## only that car, and ghosts a blockage of three or more cars; PILEUP keeps just the second
+## part; OFF is full contact.  Host only; clients receive the flags.  Barriers stay solid.
+
+enum Rule { SMART, PILEUP, OFF }
 
 const CLUSTER_RADIUS := 14.0
 const CLUSTER_SIZE := 3
 const ZONE_RADIUS := 20.0
 const ZONE_TIME := 4.0
-const SETTLE_TIME := 8.0         # slow cars are normal while the field gets away
+const GRACE := 4.0               # slow cars are normal while the field gets away
+const RAM_ARM := 3.0             # race time before the rammer detector works
+const RAM_CLOSING := 55.0 / 3.6  # m/s faster than the car ahead
+const RAM_TTC := 0.75
+const RAM_GHOST := 3.0
+const BRAKING := 0.35            # pedal that counts as really braking
 const LINGER := 1.2              # minimum ghost time after the reason ends
 const CLEARANCE := 1.5           # metres of daylight needed before turning solid
 const HALF_LENGTH := 2.8
 const HALF_WIDTH := 1.0
-const SLOW := 12.5               # 45 km/h
+const SLOW := 35.0 / 3.6
 const DECEL_WINDOW := 0.15
 const CRASH_DROP := 12.0         # m/s lost within the window: no brakes do that
 
 var track: TrackGenerator
-var enabled := true
+var rule: int = Rule.SMART
+var rams := 0                     # rammers caught, for tests and statistics
 var zones: Array[Dictionary] = []   # {pos, s, time}
 var _speed: Dictionary = {}       # car index -> [speed at window start, window age]
 var _linger: Dictionary = {}
 
-func _init(generator: TrackGenerator, ghost_mode: bool = true) -> void:
+func _init(generator: TrackGenerator, ghost_rule: int = Rule.SMART) -> void:
 	track = generator
-	enabled = ghost_mode
+	rule = ghost_rule
 
 ## Bounding boxes, seen from above, at least `margin` apart.
 static func separated(a: FormulaCarController, b: FormulaCarController, margin: float) -> bool:
@@ -48,7 +57,7 @@ func update(cars: Array, dt: float, racing: bool, race_time: float) -> void:
 		zone["time"] -= dt
 	zones = zones.filter(func(z: Dictionary) -> bool: return z["time"] > 0.0)
 	# Off the line nobody is ghosted: slow cars are normal while the field gets away.
-	var settled := racing and race_time > SETTLE_TIME
+	var settled := racing and race_time > GRACE
 	var involved: Array = []
 	for i in cars.size():
 		var car: FormulaCarController = cars[i]
@@ -63,15 +72,18 @@ func update(cars: Array, dt: float, racing: bool, race_time: float) -> void:
 		_update_merge(cars, car, dt)
 		var in_pits := car.pit_state != PitSystem.State.NONE or track.in_pit_lane(car.s, car.lateral)
 		var spinning := speed > 4.0 and speed < 60.0 and (absf(atan2(car.vy, maxf(absf(car.vx), 1.0))) > 0.45 or absf(car.yaw_rate) > 1.9)
-		if enabled and settled and not in_pits and (speed < SLOW or spinning or crashed or car.hit_timer > 0.0):
+		if rule != Rule.OFF and settled and not in_pits and (speed < SLOW or spinning or crashed or car.hit_timer > 0.0):
 			involved.append(car)
 	# Only a pile-up opens a zone: at least three cars in trouble close together.
 	for car: FormulaCarController in involved:
 		_detect(involved, car)
+	if rule == Rule.SMART and racing and race_time > RAM_ARM:
+		_catch_rammers(cars)
 
 	for i in cars.size():
 		var car: FormulaCarController = cars[i]
-		if enabled and _in_zone(car):
+		car.troll_timer = maxf(car.troll_timer - dt, 0.0)
+		if rule != Rule.OFF and (car.troll_timer > 0.0 or _in_zone(car)):
 			_linger[i] = LINGER
 			car.ghost = true
 		elif car.ghost:
@@ -79,8 +91,47 @@ func update(cars: Array, dt: float, racing: bool, race_time: float) -> void:
 			if _linger[i] <= 0.0 and _clear(cars, car):
 				car.ghost = false
 
+## A car closing far too fast, too late to stop and not trying to, passes through instead.
+## Only that car turns ghost: the one it was about to hit stays solid for everybody else.
+func _catch_rammers(cars: Array) -> void:
+	for rear: FormulaCarController in cars:
+		if rear.ghost or rear.pit_state != PitSystem.State.NONE or rear.speed() < RAM_CLOSING:
+			continue
+		for front: FormulaCarController in cars:
+			if front == rear or front.ghost or front.pit_state != PitSystem.State.NONE:
+				continue
+			var ttc := time_to_hit(rear, front)
+			if ttc < 0.0 or ttc >= RAM_TTC:
+				continue
+			# Past what the corner allows while the car ahead is slowing or turning for it.
+			var diving := rear.speed() > track.line_speed[front.idx] * 1.35 \
+				and (front.brake > 0.2 or absf(front.yaw_rate) > 0.25)
+			if rear.brake >= BRAKING and not diving:
+				continue
+			rear.troll_timer = RAM_GHOST
+			rear.ghost = true
+			rams += 1
+			break
+
+## Seconds until `rear` reaches `front` at the present velocities, or -1 when it is not
+## closing fast enough or will miss.
+static func time_to_hit(rear: FormulaCarController, front: FormulaCarController) -> float:
+	var between := front.position - rear.position
+	if absf(between.y) > 2.5 or between.length_squared() > 70.0 * 70.0:
+		return -1.0
+	var heading := rear.velocity().normalized()
+	var across := Vector3(-heading.z, 0.0, heading.x)
+	var relative := rear.velocity() - front.velocity()
+	var closing := relative.dot(heading)
+	var gap := between.dot(heading)
+	if closing < RAM_CLOSING or gap < 0.0:
+		return -1.0
+	var time := maxf(gap - HALF_LENGTH * 2.0, 0.0) / closing
+	var miss := between.dot(across) - relative.dot(across) * time
+	return time if absf(miss) < HALF_WIDTH * 2.0 + 0.3 else -1.0
+
 ## A car leaving the pits touches nobody until it has daylight around it.  Not ghost mode:
-## it looks solid, and it applies whether ghost mode is on or not.
+## it looks solid, and it applies whatever the rule is.
 func _update_merge(cars: Array, car: FormulaCarController, dt: float) -> void:
 	if not car.merging:
 		return

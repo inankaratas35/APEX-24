@@ -30,15 +30,15 @@ func _start_options() -> void:
 	var saved := Settings.start_tyre
 	for choice in [TireSet.Compound.HARD, TireSet.Compound.SOFT]:
 		Settings.start_tyre = choice
-		for ghost in [true, false]:
-			GameState.config = {"track": 0, "laps": 3, "weather": "sunny", "equal": true, "difficulty": 1, "ai_fill": false, "ghost_mode": ghost}
+		for ghost in [SmartGhostDirector.Rule.SMART, SmartGhostDirector.Rule.PILEUP, SmartGhostDirector.Rule.OFF]:
+			GameState.config = {"track": 0, "laps": 3, "weather": "sunny", "equal": true, "difficulty": 1, "ai_fill": false, "ghost_rule": ghost}
 			GameState.local_driver = 0
 			GameState.grid = GameState.build_grid({1: 0}, false, 1)
 			var race: Node = load("res://scenes/race.tscn").instantiate()
 			add_child(race)
 			race.set_physics_process(false)
 			_check(race.local_car().tyres.compound == choice, "starting tyre %d not fitted" % choice)
-			_check(race.ghosts.enabled == ghost and not race.local_car().ghost, "ghost mode option %s not honoured at the start" % ghost)
+			_check(race.ghosts.rule == ghost and not race.local_car().ghost, "ghost rule %d not honoured at the start" % ghost)
 			race.free()
 	Settings.start_tyre = saved
 
