@@ -7,6 +7,7 @@ const DT := 1.0 / 60.0
 var failures := 0
 
 func _ready() -> void:
+	Settings.use_default_assists()
 	_run.call_deferred()
 
 func _check(ok: bool, message: String) -> void:

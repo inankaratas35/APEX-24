@@ -170,8 +170,9 @@ func _staged(race: Node, tag: String) -> void:
 	elif shot == "pitentry":
 		_clear_road(race)
 		car.pit_request = true
-		for metres in [150.0, 70.0, 12.0]:
-			_drive_to(race, fposmod(t.pit_start - metres, t.length), 70.0)
+		for entry in [[150.0, 35.0], [70.0, 70.0], [12.0, 30.0]]:
+			var metres: float = entry[0]
+			_drive_to(race, fposmod(t.pit_start - metres, t.length), entry[1])
 			await _frames(40)
 			await _capture(tag + "_%dm" % int(metres))
 		# The road paint seen from above the approach.

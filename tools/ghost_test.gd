@@ -11,6 +11,7 @@ var t: TrackGenerator
 var cars: Array
 
 func _ready() -> void:
+	Settings.use_default_assists()
 	_run.call_deferred()
 
 func _check(ok: bool, message: String) -> void:

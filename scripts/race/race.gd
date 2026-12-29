@@ -189,18 +189,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		choose_compound(1)
 	elif event.is_action_pressed("pit_repair"):
 		local_car().repair_selected = not local_car().repair_selected
+	elif event.is_action_pressed("pit_menu"):
+		hud.toggle_pit_menu()
 	elif event.is_action_pressed("pit_limiter"):
 		local_car().manual_limiter = not local_car().manual_limiter
 
 ## "BOX BOX": ask for a stop, or wave it off (also while already in the pit lane).
 func toggle_box() -> void:
 	var car := local_car()
+	var called := false
 	if car.pit_state == PitSystem.State.ENTRY:
 		car.pit_cancel = not car.pit_cancel
+		called = not car.pit_cancel
 	elif car.pit_state == PitSystem.State.NONE:
 		car.pit_request = not car.pit_request
-		if car.pit_request and audio != null:
-			audio.play("radio_box", -6.0)
+		called = car.pit_request
+	else:
+		return
+	if hud != null:
+		hud.radio_call(Loc.t("radio_box" if called else "radio_stay_out"), called)
+	if audio != null:
+		audio.play("radio_box", -8.0, 1.0 if called else 0.75)
 
 ## Picks the next set.  Before the lights it changes the set the car starts on.
 func choose_compound(step: int) -> void:
@@ -534,6 +543,7 @@ func _process(delta: float) -> void:
 		return
 	rig.update_camera(delta)
 	var me := local_car()
+	guide.set_route(wants_box(me), track.pit_box_u(PitSystem.team_index(me)))
 	guide.update_for(me, Settings.racing_line)
 	rig.look_back = Input.is_action_pressed("look_back")
 	driver_input.feedback(me, delta)
@@ -567,6 +577,10 @@ func _pulse_pit_box() -> void:
 	var wanted := me.pit_request or me.pit_state == PitSystem.State.ENTRY
 	var mine := track.pit_box_materials[PitSystem.team_index(me)]
 	mine.emission_energy_multiplier = 2.6 + 1.8 * sin(Time.get_ticks_msec() * 0.008) if wanted else 0.7
+
+## A stop is wanted and not yet done: the pit guide replaces the racing line.
+func wants_box(car: FormulaCarController) -> bool:
+	return car.pit_request and not car.pit_cancel and car.pit_state != PitSystem.State.EXIT
 
 ## Where a car's stall is: its transform on the lane.
 func box_transform(car: FormulaCarController) -> Transform3D:

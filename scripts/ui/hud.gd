@@ -132,6 +132,13 @@ func setup(race_node: Node) -> void:
 func crew_says(text: String, seconds: float) -> void:
 	_pit.say(text, seconds)
 
+## The race engineer on the radio.
+func radio_call(text: String, box: bool) -> void:
+	_pit.radio_call(text, box)
+
+func toggle_pit_menu() -> void:
+	_pit.pinned = not _pit.pinned
+
 func set_lights(n: int) -> void:
 	_lights.visible = true
 	for i in 5:

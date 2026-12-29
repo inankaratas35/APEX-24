@@ -45,17 +45,17 @@ static func plan(track: TrackGenerator) -> Dictionary:
 			if not clash:
 				out["brakes"].append({"s": s, "lateral": side * (hw + 1.7), "metres": metres, "corner": c})
 	var pit := track.pit_side
-	for entry in [[-200.0, "200m\nPIT STOP"], [-100.0, "100m\nPIT STOP"], [-25.0, "PIT STOP\n" + ("<<<" if pit < 0.0 else ">>>")]]:
+	for entry in [[-200.0, "PIT 200"], [-100.0, "PIT 100"], [-25.0, ("‹‹ PIT" if pit < 0.0 else "PIT ››")]]:
 		var s := track.pit_s(entry[0] + track.length)
-		out["pit"].append({"s": s, "lateral": pit * (_wall(track, s, pit) + 5.2), "text": entry[1]})
-	for u in [-115.0, -55.0]:
-		out["paint"].append({"s": track.pit_s(u + track.length), "lateral": pit * hw * 0.42, "text": "PIT STOP"})
-	# Painted arrows drift from the pit half of the road into the lane.
-	var u := -85.0
+		out["pit"].append({"s": s, "lateral": pit * (_wall(track, s, pit) + 2.8), "text": entry[1]})
+	out["paint"].append({"s": track.pit_s(track.length - 50.0), "lateral": pit * (hw - 2.6), "text": "PIT"})
+	# Two solid lines funnel from the pit half of the road into the lane.
+	var u := -70.0
 	while u <= 30.0:
-		var blend := smoothstep(-60.0, 20.0, u)
-		out["arrows"].append({"s": track.pit_s(u + track.length), "lateral": pit * lerpf(hw * 0.45, hw + TrackGenerator.PIT_DRIVE_OFFSET, blend)})
-		u += 9.0
+		var blend := smoothstep(-45.0, 24.0, u)
+		var centre := pit * lerpf(hw - 2.6, hw + TrackGenerator.PIT_DRIVE_OFFSET, blend)
+		out["arrows"].append({"s": track.pit_s(u + track.length), "lateral": centre})
+		u += 4.0
 	var at_arch := track.pit_s(ARCH_U)
 	out["legs"] = [-pit * (_wall(track, at_arch, -pit) + 0.6), pit * (maxf(hw + TrackGenerator.PIT_OUTER_OFFSET, _wall(track, at_arch, pit)) + 1.0)]
 	return out
@@ -180,15 +180,15 @@ func _build_pit_signs(signs: Array) -> void:
 	var rim := MeshUtil.begin()
 	var posts := MeshUtil.begin()
 	for sign_data in signs:
-		var frame := _facing(sign_data["s"], sign_data["lateral"], 4.4, 0.3)
-		_plate(rim, frame, [Vector2(-4.7, -2.3), Vector2(4.7, -2.3), Vector2(4.7, 2.3), Vector2(-4.7, 2.3)], 0.0)
-		_plate(back, frame, [Vector2(-4.45, -2.05), Vector2(4.45, -2.05), Vector2(4.45, 2.05), Vector2(-4.45, 2.05)], 0.02)
-		for x in [-3.4, 3.4]:
-			_plate(posts, frame, [Vector2(x - 0.14, -4.4), Vector2(x + 0.14, -4.4), Vector2(x + 0.14, -2.3), Vector2(x - 0.14, -2.3)], 0.0)
-		_label(sign_data["text"], frame.origin + frame.basis.z * 0.05, frame.basis, 1.3, Color(1.6, 1.6, 1.7), 600.0)
-	_mesh(back, glow(Color(0.01, 0.05, 0.14)), 700.0)
-	_mesh(rim, glow(Color(1.0, 0.68, 0.0), 1.4), 700.0)
-	_mesh(posts, glow(Color(0.2, 0.21, 0.24)), 400.0)
+		var frame := _facing(sign_data["s"], sign_data["lateral"], 2.7, 0.3)
+		_plate(rim, frame, [Vector2(-2.3, -0.9), Vector2(2.3, -0.9), Vector2(2.3, 0.9), Vector2(-2.3, 0.9)], 0.0)
+		_plate(back, frame, [Vector2(-2.18, -0.78), Vector2(2.18, -0.78), Vector2(2.18, 0.78), Vector2(-2.18, 0.78)], 0.02)
+		for x in [-1.7, 1.7]:
+			_plate(posts, frame, [Vector2(x - 0.08, -2.7), Vector2(x + 0.08, -2.7), Vector2(x + 0.08, -0.9), Vector2(x - 0.08, -0.9)], 0.0)
+		_label(sign_data["text"], frame.origin + frame.basis.z * 0.05, frame.basis, 0.95, Color(1.3, 1.3, 1.35), 450.0)
+	_mesh(back, glow(Color(0.02, 0.07, 0.18)), 550.0)
+	_mesh(rim, glow(Color(0.95, 0.95, 0.95)), 550.0)
+	_mesh(posts, glow(Color(0.2, 0.21, 0.24)), 300.0)
 
 func _road_point(s: float, lateral: float, lift: float) -> Vector3:
 	return t.point_at(s, lateral) + Vector3.UP * lift
@@ -201,56 +201,49 @@ func _build_pit_paint(words: Array, arrows: Array) -> void:
 		var across := t.right[i]
 		# Lying on the road, reading upright to the approaching driver and stretched along it.
 		var basis := Basis(across, along * 2.6, across.cross(along).normalized())
-		var label := _label(word["text"], _road_point(s, word["lateral"], 0.045), basis, 1.15, Color(1.25, 1.25, 1.3), 260.0)
+		var label := _label(word["text"], _road_point(s, word["lateral"], 0.045), basis, 0.9, Color(1.15, 1.15, 1.2), 200.0)
 		label.double_sided = true
 	var paint := MeshUtil.begin()
-	for k in arrows.size():
-		var s: float = arrows[k]["s"]
-		var lateral: float = arrows[k]["lateral"]
-		var next: float = arrows[mini(k + 1, arrows.size() - 1)]["lateral"]
-		var drift := next - lateral
-		var left := _road_point(s, lateral - 1.1, 0.04)
-		var tip := _road_point(s + 3.2, lateral + drift * 0.35, 0.04)
-		var right := _road_point(s, lateral + 1.1, 0.04)
-		var inner := _road_point(s + 1.7, lateral + drift * 0.2, 0.04)
-		MeshUtil.quad(paint, [left, inner, tip, _road_point(s - 0.9, lateral - 1.1, 0.04)], [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
-		MeshUtil.quad(paint, [inner, right, _road_point(s - 0.9, lateral + 1.1, 0.04), tip], [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
-	_mesh(paint, glow(Color(0.1, 0.85, 1.0), 1.1), 300.0)
+	for k in arrows.size() - 1:
+		for edge in [-1.5, 1.5]:
+			var a: Dictionary = arrows[k]
+			var b: Dictionary = arrows[k + 1]
+			MeshUtil.quad(paint, [_road_point(a["s"], a["lateral"] + edge - 0.09, 0.04), _road_point(b["s"], b["lateral"] + edge - 0.09, 0.04),
+				_road_point(b["s"], b["lateral"] + edge + 0.09, 0.04), _road_point(a["s"], a["lateral"] + edge + 0.09, 0.04)],
+				[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
+	_mesh(paint, glow(Color(0.95, 0.95, 0.95)), 300.0)
 
-## The tall gantry over the pit entry: readable from well down the straight.
+## A slim gantry over the pit entry with a broadcast-style board above the lane mouth.
 func _build_pit_arch(leg_offsets: Array) -> void:
 	var s := t.pit_s(ARCH_U)
-	var yaw := t.yaw_at(s)
-	var basis := Basis(Vector3.UP, yaw)
-	var origin := t.point_at(s)
+	var basis := Basis(Vector3.UP, t.yaw_at(s))
 	var pit := t.pit_side
+	var frame := Transform3D(basis, t.point_at(s))
 	var inner: float = leg_offsets[0]
 	var outer: float = leg_offsets[1]
-	var frame := Transform3D(basis, origin)
-	var steel := glow(Color(0.16, 0.17, 0.2))
 	var legs := MeshUtil.begin()
 	for x in [inner, outer]:
-		_plate(legs, frame, [Vector2(x - 0.3, -1.0), Vector2(x + 0.3, -1.0), Vector2(x + 0.3, 8.0), Vector2(x - 0.3, 8.0)], 0.0)
-	_plate(legs, frame, [Vector2(minf(inner, outer), 7.4), Vector2(maxf(inner, outer), 7.4), Vector2(maxf(inner, outer), 8.0), Vector2(minf(inner, outer), 8.0)], 0.0)
-	_mesh(legs, steel, 1200.0)
-	var centre := pit * t.half_width * 0.55
+		_plate(legs, frame, [Vector2(x - 0.16, -1.0), Vector2(x + 0.16, -1.0), Vector2(x + 0.16, 6.2), Vector2(x - 0.16, 6.2)], 0.0)
+	_plate(legs, frame, [Vector2(minf(inner, outer), 5.85), Vector2(maxf(inner, outer), 5.85), Vector2(maxf(inner, outer), 6.2), Vector2(minf(inner, outer), 6.2)], 0.0)
+	_mesh(legs, glow(Color(0.16, 0.17, 0.2)), 700.0)
+	var centre := pit * (t.half_width + 1.0)
 	var rim := MeshUtil.begin()
-	_plate(rim, frame, [Vector2(centre - 12.0, 8.0), Vector2(centre + 12.0, 8.0), Vector2(centre + 12.0, 15.4), Vector2(centre - 12.0, 15.4)], 0.05)
-	_mesh(rim, glow(Color(1.0, 0.68, 0.0), 1.6), 1500.0)
+	_plate(rim, frame, [Vector2(centre - 4.1, 6.2), Vector2(centre + 4.1, 6.2), Vector2(centre + 4.1, 8.4), Vector2(centre - 4.1, 8.4)], 0.05)
+	_mesh(rim, glow(Color(1.0, 0.68, 0.0), 1.3), 700.0)
 	var face := MeshUtil.begin()
-	_plate(face, frame, [Vector2(centre - 11.5, 8.45), Vector2(centre + 11.5, 8.45), Vector2(centre + 11.5, 14.95), Vector2(centre - 11.5, 14.95)], 0.1)
-	_mesh(face, glow(Color(0.0, 0.03, 0.1)), 1500.0)
-	_label("PIT STOP", frame * Vector3(centre, 11.7, 0.18), basis, 4.1, Color(1.8, 1.45, 0.25), 1500.0)
-	# Three big chevrons under the beam, chasing towards the pit mouth.
+	_plate(face, frame, [Vector2(centre - 3.92, 6.36), Vector2(centre + 3.92, 6.36), Vector2(centre + 3.92, 8.24), Vector2(centre - 3.92, 8.24)], 0.1)
+	_mesh(face, glow(Color(0.02, 0.07, 0.18)), 700.0)
+	_label("PIT ENTRY", frame * Vector3(centre, 7.3, 0.16), basis, 1.15, Color(1.5, 1.5, 1.55), 700.0)
+	# Three small chevrons under the beam, chasing towards the pit mouth.
 	_arrow_materials.clear()
 	for k in 3:
 		var material := glow(Color(1.0, 0.7, 0.05), 1.6)
 		_arrow_materials.append(material)
-		var tip := pit * (t.half_width - 4.6 + k * 3.0) + pit * 1.0
-		var tail := tip - pit * 1.5
-		var thick := pit * 1.0
-		var y := 5.9
+		var tip := centre + pit * (-1.0 + k * 1.0)
+		var tail := tip - pit * 0.45
+		var thick := pit * 0.3
+		var y := 5.45
 		var st := MeshUtil.begin()
-		_plate(st, frame, [Vector2(tail, y + 1.3), Vector2(tail + thick, y + 1.3), Vector2(tip + thick * 0.5, y), Vector2(tip - thick * 0.5, y)], 0.12)
-		_plate(st, frame, [Vector2(tip - thick * 0.5, y), Vector2(tip + thick * 0.5, y), Vector2(tail + thick, y - 1.3), Vector2(tail, y - 1.3)], 0.12)
-		_mesh(st, material, 900.0)
+		_plate(st, frame, [Vector2(tail, y + 0.35), Vector2(tail + thick, y + 0.35), Vector2(tip + thick * 0.5, y), Vector2(tip - thick * 0.5, y)], 0.12)
+		_plate(st, frame, [Vector2(tip - thick * 0.5, y), Vector2(tip + thick * 0.5, y), Vector2(tail + thick, y - 0.35), Vector2(tail, y - 0.35)], 0.12)
+		_mesh(st, material, 500.0)

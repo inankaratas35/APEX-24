@@ -8,6 +8,9 @@ enum Mode { FULL, CORNERS, OFF }
 enum { GO, EASE, BRAKE }
 
 const SPACING := 4.5
+const ROUTE_LEAD := 300.0         # metres before the pit entry where the guide peels off
+const ROUTE_SPACING := 4.0
+const ROUTE_COLOR := Color("19e6ff")
 const HORIZON := 280.0           # metres ahead that react to the live speed
 const HARD_SHARE := 0.75         # of the usable braking: past this it cannot wait
 const SOFT_SHARE := 0.5
@@ -33,6 +36,11 @@ var _window: Array[int] = []                # chevrons currently reacting to the
 var _factor := 1.0
 var _mode := Mode.FULL
 var _fresh := true                           # the whole lap still needs colouring
+## The way into the pits, shown instead of the racing line while a stop is requested.
+var route_active := false
+var route_points: Array[Dictionary] = []    # {s, d, lateral, speed, severity}
+var _route_box := -1.0
+var _route_mesh: MultiMesh
 
 func plan(generator: TrackGenerator) -> void:
 	track = generator
@@ -83,6 +91,54 @@ func _speed_profile() -> void:
 			var next := _base_speed[(i + 1) % amount]
 			var decel := 0.8 * FormulaCarController.corner_grip(next)
 			_base_speed[i] = minf(_base_speed[i], sqrt(next * next + 2.0 * decel * spacing))
+
+## Lateral position of the pit guide, `d` metres past the pit entry (negative before it).
+func route_lateral(d: float, box_u: float) -> float:
+	var s := track.pit_s(d)
+	var i := track.index_at(s)
+	var side := track.pit_side
+	var half := track.half_width
+	var wall: float = (track.wall_left[i] if side < 0.0 else track.wall_right[i]) - 2.3
+	# Over to the pit half of the road, then out into the lane, then across into the stall.
+	var out := lerpf(track.line[i], side * (half - 2.0), smoothstep(-260.0, -100.0, d))
+	var offset := TrackGenerator.PIT_DRIVE_OFFSET
+	offset = lerpf(offset, TrackGenerator.PIT_BOX_OFFSET, smoothstep(box_u - 14.0, box_u - 2.0, d))
+	var lane := side * minf(half + offset, maxf(wall, half - 2.0))
+	return lerpf(out, lane, smoothstep(-55.0, 30.0, d))
+
+func plan_route(box_u: float) -> void:
+	_route_box = box_u
+	route_points.clear()
+	var line_at := TrackGenerator.PIT_TAPER - PitSystem.LINE_MARGIN
+	var limit := TrackGenerator.PIT_SPEED
+	var allowed := func(d: float) -> float:
+		if d < line_at:
+			return minf(_base_speed[index_of(track.pit_s(d))], sqrt(limit * limit + 2.0 * 18.0 * (line_at - d)))
+		return minf(limit, sqrt(2.0 * 8.0 * maxf(box_u - d, 0.0)) + 0.6)
+	var d := -ROUTE_LEAD
+	while d <= box_u - 1.0:
+		var here: float = allowed.call(d)
+		var severity := GO
+		if allowed.call(d + 12.0) < here - 0.8:
+			severity = BRAKE
+		elif d < line_at and allowed.call(d + 70.0) < here - 4.0:
+			severity = EASE
+		route_points.append({"s": track.pit_s(d), "d": d, "lateral": route_lateral(d, box_u), "speed": here, "severity": severity})
+		d += ROUTE_SPACING
+
+## Switches the pit guide on or off.  `box_u` is this driver's stall.
+func set_route(active: bool, box_u: float) -> void:
+	if active and box_u != _route_box:
+		plan_route(box_u)
+		_place_route()
+		_fresh = true
+	if active != route_active:
+		route_active = active
+		_fresh = true
+
+## True when `s` lies under the pit guide, where the racing line steps aside.
+func on_route(s: float) -> bool:
+	return route_active and fposmod(s - track.pit_s(-ROUTE_LEAD), track.length) <= ROUTE_LEAD + _route_box
 
 ## Severity shown at chevron `i` (255 when hidden).
 func severity(i: int) -> int:
@@ -139,7 +195,7 @@ func refresh(s: float, speed: float, factor: float, mode: int) -> Array[int]:
 
 func _put(i: int, value: int, changed: Array[int]) -> void:
 	var look := value
-	if _mode == Mode.OFF or (_mode == Mode.CORNERS and value == GO):
+	if _mode == Mode.OFF or (_mode == Mode.CORNERS and value == GO) or on_route(i * spacing):
 		look = 255
 	if _shown[i] != look:
 		_shown[i] = look
@@ -177,15 +233,64 @@ func build(generator: TrackGenerator) -> void:
 		multi.set_instance_transform(i, Transform3D(Basis(across, up, -ahead), at + up * 0.05))
 		multi.set_instance_color(i, Color(0, 0, 0, 0))
 	multimesh = multi
+	var guide := MultiMeshInstance3D.new()
+	_route_mesh = MultiMesh.new()
+	_route_mesh.transform_format = MultiMesh.TRANSFORM_3D
+	_route_mesh.use_colors = true
+	_route_mesh.mesh = chevron
+	guide.multimesh = _route_mesh
+	guide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	guide.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	guide.custom_aabb = track.bounds.grow(30.0)
+	add_child(guide)
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	custom_aabb = track.bounds.grow(30.0)
+
+func _route_point(k: int) -> Vector3:
+	var point: Dictionary = route_points[k]
+	return track.point_at(point["s"], point["lateral"])
+
+func _place_route() -> void:
+	if _route_mesh == null:
+		return
+	_route_mesh.instance_count = route_points.size()
+	for k in route_points.size():
+		var at := _route_point(k)
+		var ahead := (_route_point(mini(k + 1, route_points.size() - 1)) - at if k < route_points.size() - 1 else at - _route_point(k - 1)).normalized()
+		var i := track.index_at(route_points[k]["s"])
+		var across := Vector3(track.right[i].x, tan(track.bank[i]), track.right[i].z).normalized()
+		var up := across.cross(ahead).normalized()
+		across = ahead.cross(up).normalized()
+		_route_mesh.set_instance_transform(k, Transform3D(Basis(across * 0.85, up, -ahead * 0.85), at + up * 0.06))
+
+## Colour of one guide chevron for a car at arc length `s` doing `speed`.
+func route_severity(k: int, s: float, speed: float) -> int:
+	var point: Dictionary = route_points[k]
+	var value: int = point["severity"]
+	var ahead := fposmod(float(point["s"]) - s, track.length)
+	if ahead < 160.0 and speed > float(point["speed"]) + 2.0:
+		var needed := (speed * speed - pow(point["speed"], 2.0)) / (2.0 * maxf(ahead - speed * 0.25, 1.0))
+		if needed > 12.0:
+			value = BRAKE
+	return value
+
+func _colour_route(car: FormulaCarController) -> void:
+	for k in _route_mesh.instance_count:
+		var severity := route_severity(k, car.s, car.speed())
+		var color: Color = ROUTE_COLOR if severity == GO else COLORS[severity]
+		_route_mesh.set_instance_color(k, color.srgb_to_linear())
 
 func _on_line(s: float) -> Vector3:
 	var f := fposmod(s, track.length) / track.step
 	var i := int(f) % track.count
 	var d := lerpf(track.line[i], track.line[(i + 1) % track.count], f - floorf(f))
 	return track.point_at(s, d)
+
+func _route_visible(on: bool, car: FormulaCarController) -> void:
+	(get_child(0) as MultiMeshInstance3D).visible = on
+	if on:
+		_colour_route(car)
 
 ## Called every frame for the player's car.
 func update_for(car: FormulaCarController, mode: int) -> void:
@@ -195,3 +300,4 @@ func update_for(car: FormulaCarController, mode: int) -> void:
 	for i in refresh(car.s, car.speed(), factor, mode):
 		var look := _shown[i]
 		multimesh.set_instance_color(i, Color(0, 0, 0, 0) if look == 255 else (COLORS[look] as Color).srgb_to_linear())
+	_route_visible(mode != Mode.OFF and route_active, car)

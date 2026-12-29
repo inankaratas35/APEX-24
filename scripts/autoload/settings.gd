@@ -52,6 +52,18 @@ func _ready() -> void:
 	load_settings()
 	apply_audio()
 
+## Driving aids as shipped, in memory only: tests must not depend on the saved file.
+func use_default_assists() -> void:
+	traction = 2
+	stability = true
+	abs_on = true
+	pit_limiter_auto = true
+	pit_assist = true
+	steer_sensitivity = 1.0
+	racing_line = 0
+	turn_icon = true
+	start_tyre = -1
+
 func apply_audio() -> void:
 	AudioBank.apply_mix(volume, volume_engine, volume_effects, volume_weather)
 
@@ -154,17 +166,18 @@ func _setup_input() -> void:
 	_action("pad_brake", [], [], JOY_AXIS_TRIGGER_LEFT, 1.0)
 	_action("pad_left", [], [], JOY_AXIS_LEFT_X, -1.0)
 	_action("pad_right", [], [], JOY_AXIS_LEFT_X, 1.0)
-	_action("drs", [KEY_SPACE], [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER])
-	_action("ers", [KEY_SHIFT], [JOY_BUTTON_A])
-	_action("camera", [KEY_C], [JOY_BUTTON_Y])
+	_action("drs", [KEY_SPACE], [JOY_BUTTON_A])
+	_action("ers", [KEY_SHIFT], [JOY_BUTTON_B])
+	_action("camera", [KEY_C], [JOY_BUTTON_X])
 	_action("look_back", [KEY_X], [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_STICK])
 	_action("tower", [KEY_T], [JOY_BUTTON_BACK])
-	_action("reset_car", [KEY_R], [JOY_BUTTON_B])
+	_action("reset_car", [KEY_R], [JOY_BUTTON_DPAD_UP])
 	_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
-	_action("pit_request", [KEY_B], [JOY_BUTTON_DPAD_UP])
+	_action("pit_request", [KEY_B], [JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT])
+	_action("pit_menu", [KEY_P], [JOY_BUTTON_RIGHT_SHOULDER])
 	_action("pit_repair", [KEY_V], [JOY_BUTTON_DPAD_DOWN])
-	_action("pit_prev", [KEY_Q], [JOY_BUTTON_DPAD_LEFT])
-	_action("pit_next", [KEY_E], [JOY_BUTTON_DPAD_RIGHT])
+	_action("pit_prev", [KEY_Q], [])
+	_action("pit_next", [KEY_E], [JOY_BUTTON_DPAD_LEFT])
 	_action("pit_limiter", [KEY_L], [JOY_BUTTON_LEFT_STICK])
 
 func _action(action: String, keys: Array, buttons: Array, axis: int = -1, axis_value: float = 0.0) -> void:

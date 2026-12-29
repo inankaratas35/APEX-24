@@ -9,6 +9,7 @@ const DT := 1.0 / 60.0
 var failures := 0
 
 func _ready() -> void:
+	Settings.use_default_assists()
 	_run.call_deferred()
 
 func _check(ok: bool, message: String) -> void:
@@ -22,8 +23,38 @@ func _run() -> void:
 	_crew_cycle(0)
 	_crew_cycle(5)
 	_start_options()
+	_box_button()
 	print("GUIDE TEST: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+## The BOX BOX button: real key and pad presses toggle the call, the radio and the guide.
+func _box_button() -> void:
+	GameState.config = {"track": 0, "laps": 3, "weather": "sunny", "equal": true, "difficulty": 1, "ai_fill": false}
+	GameState.local_driver = 0
+	GameState.grid = GameState.build_grid({1: 0}, false, 1)
+	var race: Node = load("res://scenes/race.tscn").instantiate()
+	race.force_visuals = true
+	race.end_enabled = false
+	add_child(race)
+	race.set_physics_process(false)
+	var car: FormulaCarController = race.local_car()
+	var presses: Array = []
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_B
+	key.keycode = KEY_B
+	presses.append(key)
+	for button in [JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT]:
+		var pad := InputEventJoypadButton.new()
+		pad.button_index = button
+		presses.append(pad)
+	for event: InputEvent in presses:
+		for on in [true, false]:
+			event.pressed = true
+			race._unhandled_input(event)
+			race._process(DT)
+			_check(car.pit_request == on and race.guide.route_active == on, "%s: BOX BOX did not turn %s" % [event.as_text(), "on" if on else "off"])
+			_check(race.hud._pit._call_text.text == Loc.t("radio_box" if on else "radio_stay_out"), "%s: wrong radio call" % event.as_text())
+	race.free()
 
 ## The pre-race choices: starting tyre, and ghost mode on or off.  Nothing is saved.
 func _start_options() -> void:
@@ -130,19 +161,59 @@ func _track(index: int) -> void:
 	line.free()
 
 	# Pit guidance: three boards behind the barrier, paint, arch, and a clear way in.
-	_check(plan["pit"].size() == 3 and plan["paint"].size() == 2 and plan["arrows"].size() >= 10, "%s: pit signs missing" % name)
+	_check(plan["pit"].size() == 3 and plan["paint"].size() == 1 and plan["arrows"].size() >= 20, "%s: pit signs missing" % name)
 	for sign_data in plan["pit"]:
 		var i := t.index_at(sign_data["s"])
 		var wall: float = t.wall_left[i] if t.pit_side < 0.0 else t.wall_right[i]
-		_check(signf(sign_data["lateral"]) == t.pit_side and absf(sign_data["lateral"]) - 4.7 > wall, "%s: '%s' board stands in the run-off" % [name, sign_data["text"]])
+		_check(signf(sign_data["lateral"]) == t.pit_side and absf(sign_data["lateral"]) - 2.3 > wall, "%s: '%s' board stands in the run-off" % [name, sign_data["text"]])
 	for arrow in plan["arrows"]:
 		var limits := t.lateral_limits(t.index_at(arrow["s"]), arrow["lateral"])
-		_check(arrow["lateral"] > limits.x + 0.9 and arrow["lateral"] < limits.y - 0.9, "%s: entry arrow at %.0f m runs into a barrier (%.1f in %s)" % [name, arrow["s"], arrow["lateral"], limits])
+		_check(arrow["lateral"] > limits.x + 0.4 and arrow["lateral"] < limits.y - 0.4, "%s: entry line at %.0f m runs into a barrier (%.1f in %s)" % [name, arrow["s"], arrow["lateral"], limits])
 	var arch := t.pit_s(SignBuilder.ARCH_U)
 	var opening := t.lateral_limits(t.index_at(arch), t.pit_side * (hw + 1.0))
 	for leg in plan["legs"]:
 		_check(leg < opening.x or leg > opening.y, "%s: arch leg %.1f stands on the track %s" % [name, leg, opening])
+	_pit_route(name, t)
 	t.free()
+
+## BOX BOX swaps the racing line for a guide from 300 m out into the driver's stall.
+func _pit_route(name: String, t: TrackGenerator) -> void:
+	var line := RacingLineRenderer.new()
+	line.plan(t)
+	for team in [0, 5, 11]:
+		var box := t.pit_box_u(team)
+		line.set_route(true, box)
+		var points := line.route_points
+		var start: Dictionary = points[0]
+		var last: Dictionary = points[-1]
+		var hw := t.half_width
+		_check(absf(float(start["d"]) + 300.0) < 0.1 and absf(float(start["lateral"]) - t.line[t.index_at(start["s"])]) < 0.6, "%s: guide does not start on the racing line 300 m out" % name)
+		_check(box - float(last["d"]) < 6.0 and last["lateral"] * t.pit_side > hw + TrackGenerator.PIT_BOX_OFFSET - 1.2 and last["speed"] < 10.0,
+			"%s: guide does not end stopped in box %d (%.0f m short, %.1f out)" % [name, team, box - float(last["d"]), last["lateral"] * t.pit_side - hw])
+		var jumps := 0
+		var outside := 0
+		var reds := 0
+		var fast := 0
+		for k in points.size():
+			var point: Dictionary = points[k]
+			if k > 0 and absf(float(point["lateral"]) - float(points[k - 1]["lateral"])) > 1.6:
+				jumps += 1
+			var limits := t.lateral_limits(t.index_at(point["s"]), point["lateral"])
+			if float(point["lateral"]) < limits.x or float(point["lateral"]) > limits.y:
+				outside += 1
+			if float(point["d"]) < TrackGenerator.PIT_TAPER and point["severity"] == RacingLineRenderer.BRAKE:
+				reds += 1
+			if float(point["d"]) > TrackGenerator.PIT_TAPER and float(point["speed"]) > TrackGenerator.PIT_SPEED + 0.1:
+				fast += 1
+		_check(jumps == 0 and outside == 0, "%s: guide jumps %d times, %d points through a barrier" % [name, jumps, outside])
+		_check(reds >= 4 and fast == 0, "%s: braking to 80 (%d red) or lane speed (%d too fast) wrong" % [name, reds, fast])
+	line.refresh(0.0, 0.0, 1.0, RacingLineRenderer.Mode.FULL)
+	var under := range(line.amount).filter(func(i: int) -> bool: return line.on_route(i * line.spacing))
+	_check(under.size() > 60 and under.all(func(i: int) -> bool: return line.severity(i) == 255), "%s: racing line not hidden under the pit guide" % name)
+	line.set_route(false, t.pit_box_u(11))
+	line.refresh(0.0, 0.0, 1.0, RacingLineRenderer.Mode.FULL)
+	_check(under.all(func(i: int) -> bool: return line.severity(i) != 255), "%s: racing line not restored" % name)
+	line.free()
 
 func _crew_cycle(index: int) -> void:
 	var name: String = TracksData.TRACKS[index]["id"]

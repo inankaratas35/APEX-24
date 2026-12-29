@@ -6,6 +6,7 @@ extends Node
 var failures: Array[String] = []
 
 func _ready() -> void:
+	Settings.use_default_assists()
 	_run.call_deferred()
 
 func _fail(message: String) -> void:

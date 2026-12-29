@@ -14,23 +14,23 @@ func setup(color: Color) -> void:
 	(_floor.mesh as PlaneMesh).size = Vector2(2.9, 6.6)
 	_floor.position.y = 0.05
 	var shaft := CylinderMesh.new()
-	shaft.top_radius = 1.6
-	shaft.bottom_radius = 1.6
-	shaft.height = 9.0
+	shaft.top_radius = 0.9
+	shaft.bottom_radius = 0.9
+	shaft.height = 4.0
 	shaft.radial_segments = 20
 	shaft.cap_top = false
 	shaft.cap_bottom = false
 	_pillar = _flat(shaft, Color(tint.r, tint.g, tint.b, 0.14))
-	_pillar.position.y = 4.5
+	_pillar.position.y = 2.0
 	_arrow = Node3D.new()
 	add_child(_arrow)
 	var head := CylinderMesh.new()
-	head.top_radius = 0.9
+	head.top_radius = 0.45
 	head.bottom_radius = 0.0
-	head.height = 1.1
+	head.height = 0.55
 	var stem := BoxMesh.new()
-	stem.size = Vector3(0.5, 1.1, 0.5)
-	for entry in [[head, 0.0], [stem, 1.05]]:
+	stem.size = Vector3(0.26, 0.55, 0.26)
+	for entry in [[head, 0.0], [stem, 0.52]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = entry[0]
 		mi.material_override = SignBuilder.glow(Color(1.0, 0.72, 0.05), 1.5)
@@ -39,12 +39,12 @@ func setup(color: Color) -> void:
 		_arrow.add_child(mi)
 	_words = Label3D.new()
 	_words.text = Loc.t("pit_box_here")
-	_words.font_size = 110
-	_words.pixel_size = 0.008
+	_words.font_size = 90
+	_words.pixel_size = 0.005
 	_words.outline_size = 24
 	_words.modulate = Color(1.5, 1.5, 1.5)
 	_words.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_words.position.y = 7.2
+	_words.position.y = 3.9
 	add_child(_words)
 	visible = false
 
@@ -69,5 +69,5 @@ func show_for(guiding: bool, working: bool) -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
-	_arrow.position.y = 4.6 + 0.6 * absf(sin(_clock * 4.0))
+	_arrow.position.y = 2.5 + 0.3 * absf(sin(_clock * 4.0))
 	_arrow.rotation.y += delta * 2.0

@@ -1,6 +1,6 @@
 class_name PitPanel
 extends VBoxContainer
-## Radio banner, pit-lane status and the in-race strategy panel (B / D-pad).
+## Radio card, pit-lane status and the in-race strategy panel.
 
 var race: Node
 var _radio: Label
@@ -10,6 +10,11 @@ var _crew_time := 0.0
 var _menu: PanelContainer
 var _rows: Array[Label] = []
 var _show_time := 0.0
+var pinned := false              # strategy panel held open with its own button
+var _call: PanelContainer
+var _call_text: Label
+var _call_bar: StyleBoxFlat
+var _call_time := 0.0
 var _last := ""
 var _clock := 0.0
 
@@ -18,6 +23,18 @@ func setup(race_node: Node) -> void:
 	alignment = BoxContainer.ALIGNMENT_END
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_theme_constant_override("separation", 6)
+	# Team radio card: a coloured bar, who is talking, and the message.
+	_call = PanelContainer.new()
+	_call_bar = UiKit.box(Color(0.03, 0.04, 0.07, 0.9), 4, 12, Color(1.0, 0.82, 0.1))
+	_call.add_theme_stylebox_override("panel", _call_bar)
+	_call.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var card := UiKit.vbox(0)
+	_call.add_child(card)
+	card.add_child(UiKit.label("● " + Loc.t("radio_engineer"), 13, UiKit.DIM))
+	_call_text = UiKit.label("", 24)
+	card.add_child(_call_text)
+	add_child(_call)
+	_call.visible = false
 	_radio = _banner_label(30, Color(1.0, 0.85, 0.15))
 	_status = _banner_label(26, Color.WHITE)
 	_crew = _banner_label(24, Color(1.0, 0.86, 0.2))
@@ -43,6 +60,11 @@ func _banner_label(size: int, colour: Color) -> Label:
 	add_child(l)
 	return l
 
+func radio_call(text: String, box: bool) -> void:
+	_call_text.text = text
+	_call_bar.border_color = Color(1.0, 0.82, 0.1) if box else Color(0.95, 0.3, 0.25)
+	_call_time = 3.5
+
 ## Radio line from the box crew.
 func say(text: String, seconds: float) -> void:
 	_crew.text = text
@@ -51,6 +73,8 @@ func say(text: String, seconds: float) -> void:
 func refresh(delta: float) -> void:
 	_crew_time = maxf(_crew_time - delta, 0.0)
 	_crew.visible = _crew_time > 0.0
+	_call_time = maxf(_call_time - delta, 0.0)
+	_call.visible = _call_time > 0.0
 	var car: FormulaCarController = race.local_car()
 	var choice := "%s|%d|%s" % [car.pit_request, car.next_compound, car.repair_selected]
 	if _last != "" and choice != _last:
@@ -58,11 +82,11 @@ func refresh(delta: float) -> void:
 	_last = choice
 	_show_time = maxf(_show_time - delta, 0.0)
 	_clock += delta
-	_menu.visible = _show_time > 0.0 or (car.pit_request and car.pit_state != PitSystem.State.SERVICE)
+	_menu.visible = pinned or _show_time > 0.0 or (car.pit_request and car.pit_state != PitSystem.State.SERVICE)
 	if _menu.visible:
 		var pad: bool = race.driver_input.using_pad
-		_rows[0].text = "[%s]  %s: %s" % ["D-Pad ↑" if pad else "B", Loc.t("pit_stop"), Loc.t("box_on") if car.pit_request and not car.pit_cancel else Loc.t("box_off")]
-		_rows[1].text = "[%s]  %s: %s" % ["D-Pad ←→" if pad else "Q / E", Loc.t("pit_tyre"), Loc.t("tyre_%d" % car.next_compound)]
+		_rows[0].text = "[%s]  %s: %s" % ["Y / D-Pad →" if pad else "B", Loc.t("pit_stop"), Loc.t("box_on") if car.pit_request and not car.pit_cancel else Loc.t("box_off")]
+		_rows[1].text = "[%s]  %s: %s" % ["D-Pad ←" if pad else "Q / E", Loc.t("pit_tyre"), Loc.t("tyre_%d" % car.next_compound)]
 		_rows[1].add_theme_color_override("font_color", TireSet.COLORS[car.next_compound].lerp(Color.WHITE, 0.25))
 		_rows[2].text = "[%s]  %s: %s" % ["D-Pad ↓" if pad else "V", Loc.t("pit_repair_label"), Loc.t("on") if car.repair_selected else Loc.t("off")]
 

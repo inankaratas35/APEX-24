@@ -22,6 +22,7 @@ var _finish_events: Dictionary = {}
 var _early_finish := ""
 
 func _ready() -> void:
+	Settings.use_default_assists()
 	var args := OS.get_cmdline_user_args()
 	role = args[0] if args.size() > 0 else role
 	expected_clients = int(args[1]) if args.size() > 1 else expected_clients
