@@ -13,7 +13,7 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
 - [x] 4. HUD
 - [x] 5. Işık, gökyüzü, renk
 - [x] 6. Asfalt ve zemin
-- [ ] 7. Ağaçlar ve pist kenarı
+- [x] 7. Ağaçlar ve pist kenarı
 - [ ] 8. Yağmur atmosferi, ıslak yol
 - [ ] 9. Kırmızı arka ışık, bloom, sprey
 - [ ] 10. Performans, son kontrol, rapor
@@ -75,4 +75,13 @@ Taşınabilir Godot: %LOCALAPPDATA%\Programs\Godot\4.3-stable\Godot_v4.3-stable_
   Ayarlardan kapatma zaten vardı.
 - Hazır CC0 doku gerekmedi.
 - Güneşli, 24 araç: Orta 174, Yüksek 139, Ultra 121 FPS.
+
+### ADIM 7 notları
+- Ağaçlar Blender betiğiyle üretildi (`tools/generate_scenery.py`): 3 çam, 3 geniş yapraklı, servi, çalı;
+  alpha scissor yapraklar, renk farkı. Yakın model (330-430 üçgen), orta model (68-96) ve en uzakta billboard.
+- Ormanlar kümeler halinde; yol, kaçış alanı ve pit yolu boş. Palmiye, kaya ve sivri kayalar eski basit şekil.
+- Pist kenarı: uydurma markalı panolar, virajlarda kırmızı-beyaz bariyer, reklam köprüsü, saman balyaları ve
+  beyaz çadırlar (yeşil bölgelerdeki pistlerde). Hepsi bariyer çizgisinde veya arkasında; sürüş değişmedi.
+- Seyirciler insan silueti; uzakta billboard.
+- 24 araç, güneşli: Orta 133, Yüksek 118, Ultra 103 FPS.
 

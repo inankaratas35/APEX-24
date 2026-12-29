@@ -323,6 +323,14 @@ func _staged(race: Node, tag: String) -> void:
 			camera.look_at(race.track.point_at(zone + entry[4], entry[5]))
 			await _frames(30)
 			await _capture(tag + entry[0])
+		var bridge: Node = race.track.find_child("Bridge", true, false)
+		if bridge != null:
+			var deck: AABB = bridge.get_meta("deck")
+			var i: int = race.track.nearest_index(deck.get_center(), -1)
+			camera.global_position = race.track.point_at(i * race.track.step - 45.0) + Vector3.UP * 2.0
+			camera.look_at(race.track.point_at(i * race.track.step) + Vector3.UP * 3.0)
+			await _frames(30)
+			await _capture(tag + "_bridge")
 	elif shot == "pitentry":
 		_clear_road(race)
 		car.pit_request = true

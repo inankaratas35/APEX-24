@@ -16,7 +16,9 @@ var _roadside: Array[MultiMeshInstance3D] = []   # near enough to shade the road
 const ROADSIDE := 30.0                           # metres beyond the run-off
 var _ranged: Array = []          # [MultiMeshInstance3D, base visibility range]
 var _lamps: Array[OmniLight3D] = []
-var _crowd: Array[MultiMeshInstance3D] = []
+var forest := Forest.new()
+var trackside := Trackside.new()
+var crowd := Crowd.new()
 var _ground_noise := FastNoiseLite.new()
 
 func build(track: TrackGenerator) -> void:
@@ -25,8 +27,13 @@ func build(track: TrackGenerator) -> void:
 	_ground_noise.seed = _rng.seed
 	_ground_noise.frequency = 0.004
 	_build_terrain()
-	_build_vegetation()
+	# Stands and trackside first: the trees keep off them.
+	add_child(trackside)
+	add_child(crowd)
+	trackside.build(t, ground_height)
 	_build_grandstands()
+	add_child(forest)
+	_build_vegetation()
 	_build_fences_and_poles()
 	_build_landmarks()
 	add_child(verge)
@@ -46,8 +53,8 @@ func apply_graphics() -> void:
 		(entry[0] as MultiMeshInstance3D).visibility_range_end = float(entry[1]) * reach
 	for lamp in _lamps:
 		lamp.visible = Settings.gfx["lamps"]
-	for mmi in _crowd:
-		mmi.visible = reach > 0.5
+	forest.apply(fraction, reach, float(Settings.gfx["lod"]), quality)
+	crowd.apply(reach)
 	verge.apply(clampf((float(Settings.gfx["trees"]) - 3000.0) / 13000.0, 0.0, 1.0), reach)
 
 ## Short grass belongs to the green places: not tarmac run-offs, and not the deserts.
@@ -57,10 +64,10 @@ func _build_verge() -> void:
 
 ## The chunks of plants close enough to the road to throw shadows on it.
 func roadside_vegetation() -> Array:
-	return _roadside
+	return _roadside + forest.roadside()
 
 func vegetation() -> Array:
-	return _vegetation
+	return _vegetation + forest.all()
 
 func _by_the_road(at: Vector3) -> bool:
 	var reach := t.half_width + t._runoff_width() + ROADSIDE
@@ -292,40 +299,106 @@ func _scatter(mesh: Mesh, transforms: Array, colors: Array, range_end: float, sh
 				_roadside.append(mmi)
 	return made
 
-func _build_vegetation() -> void:
-	var biome: String = t.data["biome"]
-	# [kind, share, min clearance beyond the wall]
-	var mix: Array = {
-		"pine": [["pine", 0.9, 4.0], ["shrub", 0.1, 2.0]],
-		"coast": [["cypress", 0.35, 8.0], ["shrub", 0.55, 3.0], ["palm", 0.1, 5.0]],
-		"desert": [["shrub", 0.7, 6.0], ["rock", 0.25, 6.0], ["palm", 0.05, 8.0]],
-		"sakura": [["sakura", 0.6, 4.0], ["broadleaf", 0.25, 6.0], ["shrub", 0.15, 2.0]],
-		"alpine": [["snowpine", 0.65, 4.0], ["pine", 0.2, 4.0], ["rock", 0.15, 5.0]],
-		"park": [["broadleaf", 0.75, 6.0], ["shrub", 0.25, 2.0]],
-		"city": [["shrub", 0.85, 3.0], ["broadleaf", 0.15, 5.0]],
-		"canyon": [["shrub", 0.55, 4.0], ["rock", 0.4, 5.0], ["spire", 0.05, 30.0]],
-		"moor": [["shrub", 0.8, 3.0], ["rock", 0.12, 6.0], ["broadleaf", 0.08, 12.0]],
-		"jungle": [["broadleaf", 0.6, 4.0], ["palm", 0.2, 5.0], ["shrub", 0.2, 2.0]],
-	}[biome]
+# ---------------------------------------------------------------- plants
+
+# Which plants grow in each biome: [kind, share, clearance beyond the wall].
+const MIXES := {
+	"pine": [["pine", 0.9, 6.0], ["shrub", 0.1, 2.0]],
+	"coast": [["cypress", 0.35, 8.0], ["shrub", 0.55, 3.0], ["palm", 0.1, 5.0]],
+	"desert": [["shrub", 0.7, 6.0], ["rock", 0.25, 6.0], ["palm", 0.05, 8.0]],
+	"sakura": [["sakura", 0.6, 6.0], ["broadleaf", 0.25, 6.0], ["shrub", 0.15, 2.0]],
+	"alpine": [["snowpine", 0.65, 6.0], ["pine", 0.2, 6.0], ["rock", 0.15, 5.0]],
+	"park": [["broadleaf", 0.75, 6.0], ["shrub", 0.25, 2.0]],
+	"city": [["shrub", 0.85, 3.0], ["broadleaf", 0.15, 6.0]],
+	"canyon": [["shrub", 0.55, 4.0], ["rock", 0.4, 5.0], ["spire", 0.05, 30.0]],
+	"moor": [["shrub", 0.8, 3.0], ["rock", 0.12, 6.0], ["broadleaf", 0.08, 12.0]],
+	"jungle": [["broadleaf", 0.6, 6.0], ["palm", 0.2, 5.0], ["shrub", 0.2, 2.0]],
+}
+# The kinds drawn with the modelled trees, and the colour of their leaves.
+const MODELS := {"pine": TreeLibrary.PINES, "snowpine": TreeLibrary.PINES, "broadleaf": TreeLibrary.BROADS,
+	"sakura": TreeLibrary.BROADS, "cypress": TreeLibrary.CYPRESS, "shrub": TreeLibrary.BUSH}
+const TINTS := {"pine": Color(0.20, 0.33, 0.21), "snowpine": Color(0.58, 0.68, 0.66), "broadleaf": Color(0.31, 0.43, 0.18),
+	"sakura": Color(0.95, 0.63, 0.74), "cypress": Color(0.18, 0.30, 0.19), "shrub": Color(0.28, 0.37, 0.16)}
+
+## A place for one plant of `kind`, `clear` metres beyond the wall, or null.
+func _plant_spot(area: AABB, clear: float, big: bool) -> Variant:
+	var x := area.position.x + _rng.randf() * area.size.x
+	var z := area.position.z + _rng.randf() * area.size.z
+	var need := t.half_width + t._runoff_width() + clear
+	if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 12.0 if big else 9.0):
+		return null
+	if t.data["biome"] == "coast" and z < t.bounds.position.z - 40.0:
+		return null
+	if trackside.blocked(x, z):
+		return null
+	return Vector3(x, ground_height(x, z) - 0.1, z)
+
+func _plant_basis() -> Basis:
+	var size := _rng.randf_range(0.65, 1.35)
+	return Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(size, size * _rng.randf_range(0.85, 1.2), size))
+
+## Every modelled tree and bush of this track, in woods with open ground between them, in
+## random order: {kind: TreeLibrary index, at, tint, road}.
+func plan_trees() -> Array:
+	var woods := FastNoiseLite.new()
+	woods.seed = _rng.seed + 5
+	woods.frequency = 0.011
+	var stands := FastNoiseLite.new()      # which variety is commonest where
+	stands.seed = _rng.seed + 9
+	stands.frequency = 0.02
 	var area := t.bounds.grow(230.0)
-	var edge := t.half_width + t._runoff_width()
-	for entry in mix:
+	var out: Array = []
+	for entry in MIXES[String(t.data["biome"])]:
+		var kind: String = entry[0]
+		if not MODELS.has(kind):
+			continue
+		var family: Array = MODELS[kind]
+		var big := kind != "shrub"
+		var base: Color = TINTS[kind]
+		if kind == "shrub" and t.data["biome"] in ["desert", "canyon", "moor"]:
+			base = Color(0.48, 0.42, 0.22)
+		var want := int(MAX_TREES * entry[1])
+		var made := 0
+		var tries := 0
+		while made < want and tries < want * 7:
+			tries += 1
+			var at: Variant = _plant_spot(area, entry[2], big)
+			if at == null:
+				continue
+			# Bushes spread a little past the edge of each wood; a few trees stand alone.
+			if woods.get_noise_2d(at.x, at.z) < (-0.02 if big else -0.2) and _rng.randf() > 0.04:
+				continue
+			var pick: int = family[posmod(int((stands.get_noise_2d(at.x, at.z) + 1.0) * 7.0), family.size())]
+			if _rng.randf() < 0.3:
+				pick = family[_rng.randi() % family.size()]
+			var shade := _rng.randf_range(0.75, 1.2)
+			var tint := Color(base.r * shade * _rng.randf_range(0.88, 1.14), base.g * shade, base.b * shade)
+			out.append({"kind": pick, "at": Transform3D(_plant_basis(), at), "tint": tint.srgb_to_linear(), "road": _by_the_road(at)})
+			made += 1
+	for i in range(out.size() - 1, 0, -1):
+		var j := _rng.randi() % (i + 1)
+		var swap: Variant = out[i]
+		out[i] = out[j]
+		out[j] = swap
+	return out
+
+func _build_vegetation() -> void:
+	forest.build(plan_trees())
+	# Palms, rocks and spires are still simple shapes.
+	var area := t.bounds.grow(230.0)
+	for entry in MIXES[String(t.data["biome"])]:
+		if MODELS.has(entry[0]):
+			continue
 		var want := int(MAX_TREES * entry[1])
 		var transforms: Array = []
 		var colors: Array = []
 		var tries := 0
 		while transforms.size() < want and tries < want * 3:
 			tries += 1
-			var x := area.position.x + _rng.randf() * area.size.x
-			var z := area.position.z + _rng.randf() * area.size.z
-			var need: float = edge + entry[2]
-			if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 9.0):
+			var at: Variant = _plant_spot(area, entry[2], false)
+			if at == null:
 				continue
-			if biome == "coast" and z < t.bounds.position.z - 40.0:
-				continue
-			var scale_value := _rng.randf_range(0.65, 1.35)
-			var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(scale_value, scale_value * _rng.randf_range(0.85, 1.2), scale_value))
-			transforms.append(Transform3D(basis, Vector3(x, ground_height(x, z) - 0.1, z)))
+			transforms.append(Transform3D(_plant_basis(), at))
 			var shade := _rng.randf_range(0.75, 1.15)
 			colors.append(Color(shade, shade, shade))
 		var mesh := _plant_mesh(entry[0])
@@ -342,13 +415,7 @@ func _build_grandstands() -> void:
 	for z in [-8.8, 0.0, 8.8]:
 		MeshUtil.box(st, Vector3(6.4, 3.5, z), Vector3(0.25, 7.0, 0.25), Basis.IDENTITY, concrete)
 	var stand := MeshUtil.commit(st, _vertex_material(0.8), false)
-	var person := BoxMesh.new()
-	person.size = Vector3(0.45, 0.8, 0.5)
-	var pm := _vertex_material()
-	person.material = pm
 	var stands: Array = []
-	var crowd: Array = []
-	var crowd_colors: Array = []
 	for frac in [0.0, 0.94, 0.04, 0.27, 0.49, 0.71]:
 		for offset in [-20.0, 0.0, 20.0]:
 			var s: float = frac * t.length + offset
@@ -360,14 +427,17 @@ func _build_grandstands() -> void:
 			var basis := Basis(Vector3.UP, t.yaw_at(s))
 			var tr := Transform3D(basis, Vector3(at.x, t.pos[i].y - 0.3, at.z))
 			stands.append(tr)
+			var places: Array = []
+			var shirts: Array = []
 			for row in 6:
 				for n in 24:
 					if _rng.randf() < 0.82:
-						crowd.append(tr * Transform3D(Basis.IDENTITY, Vector3(row * 1.1, 1.15 + row * 0.6, -8.6 + n * 0.74)))
-						crowd_colors.append(Color.from_hsv(_rng.randf(), _rng.randf_range(0.4, 0.9), _rng.randf_range(0.35, 0.95)))
+						places.append(tr * Transform3D(Basis.IDENTITY, Vector3(row * 1.1, 0.8 + row * 0.6, -8.6 + n * 0.74)))
+						shirts.append(Color.from_hsv(_rng.randf(), _rng.randf_range(0.25, 0.85), _rng.randf_range(0.3, 0.95)))
+			crowd.add_stand(places, shirts)
+			trackside.reserve(at + basis * Vector3(3.0, 0, 0), 13.0)
 	if not stands.is_empty():
 		_scatter(stand, stands, [], 0.0, true, false)
-		_crowd.append_array(_scatter(person, crowd, crowd_colors, 320.0, false, false))
 
 func _build_fences_and_poles() -> void:
 	var st := MeshUtil.begin()

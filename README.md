@@ -114,6 +114,7 @@ godot --headless --path . res://tools/handling_test.tscn           # real keyboa
 godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends
 godot --headless --path . res://tools/input_test.tscn
 godot --headless --path . res://tools/ground_test.tscn            # tarmac rubber, textured verge, short grass, guide blocks
+godot --headless --path . res://tools/scenery_test.tscn           # woods, levels of detail, trackside, crowd
 godot --headless --path . res://tools/light_test.tscn             # clear-weather sun, shade, haze, roadside shadows
 godot --headless --path . res://tools/hud_test.tscn               # what is on screen when, layout, one message at a time
 godot --headless --path . res://tools/guide_test.tscn              # corner and pit guidance, box crew
@@ -144,6 +145,9 @@ git tag v1.0.0 && git push origin v1.0.0
 ```
 
 ## Car model
+
+The trees, leaf textures and advert boards (all brands invented) come from
+`blender --background --factory-startup --python tools/generate_scenery.py` into `assets/models/scenery/`.
 
 The car is modelled by code in Blender: `blender --background --factory-startup --python tools/generate_f1_car.py`
 writes four detail levels to `assets/models/car/` (about 146k, 25k, 7k and 3k triangles) and bakes
