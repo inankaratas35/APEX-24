@@ -6,7 +6,7 @@ extends Node3D
 ## never jumps on kerbs.  Independent of the physics server, so it also runs headless.
 
 const MASS := 800.0
-const INERTIA := 2100.0
+const INERTIA := 1550.0
 const G := 9.8
 const AXLE_F := 1.80           # centre of mass to front axle
 const AXLE_R := 1.66           # centre of mass to rear axle
@@ -22,7 +22,7 @@ const MAX_BRAKE := 46000.0
 const CDA := 1.35
 const CLA := 3.6
 const AERO_FRONT := 0.45
-const MU := 1.72
+const MU := 1.90
 const REAR_GRIP := 1.09
 const WET_GRIP := 0.76          # typical wet-road factor, used to narrow steering lock
 const GEAR_TOP := [25.0, 36.0, 47.0, 57.0, 67.0, 77.0, 87.0, 103.0]   # m/s
@@ -30,6 +30,7 @@ const WHEELS := [Vector2(-0.82, -1.80), Vector2(0.82, -1.80), Vector2(-0.82, 1.6
 const IDLE_RPM := 4000.0
 const REDLINE_RPM := 15500.0
 const SUBSTEPS := 4
+const MAX_LOCK := 0.46           # rad of road wheel, hairpins
 
 enum Traction { OFF, MEDIUM, FULL }
 
@@ -61,14 +62,18 @@ var pit_state := 0           # PitSystem.State
 var pit_timer := 0.0
 var pit_stops := 0
 var laps_left := 99
-var ghost_timer := 0.0       # seconds of grace without car-to-car contact
 var ghost := false           # passing through other cars (see GhostSystem)
+var merging := false         # just out of the pits: no contact until clear of everyone
+var merge_timer := 0.0
 var hit_timer := 0.0         # recently in a collision
 
 # Inputs.
 var throttle := 0.0
 var brake := 0.0
 var steer_input := 0.0
+## Computer drivers give a fraction of `max_steer_at`; a person's input goes through
+## `driver_angle`, which reaches the tyres' limit at every speed.
+var direct_steer := false
 var drs_request := false
 var ers_request := false
 
@@ -208,13 +213,24 @@ func speed() -> float:
 func speed_kmh() -> float:
 	return speed() * 3.6
 
-## Road-wheel lock available at `v`: wide for hairpins, narrowing with speed to roughly
-## what the tyres can actually use, so a tapped key can never throw the car.
+## Lateral acceleration the tyres and wings can hold at `v`, m/s².
+static func corner_grip(v: float, wet: float = 0.0) -> float:
+	return MU * (G + 0.6 * CLA * v * v / MASS) * lerpf(1.0, WET_GRIP, wet)
+
+## Lock used by computer drivers and the pit assist: close to what the tyres need.
 static func max_steer_at(v: float, wet: float = 0.0) -> float:
 	var speed_sq := maxf(v * v, 1.0)
-	var grip := MU * (G + 0.6 * CLA * speed_sq / MASS) * lerpf(1.0, WET_GRIP, wet)
 	var allowance := lerpf(0.09, 0.005, clampf((absf(v) - 10.0) / 50.0, 0.0, 1.0))
-	return clampf(atan(WHEELBASE * grip / speed_sq) + allowance, 0.028, 0.36)
+	return clampf(atan(WHEELBASE * corner_grip(v, wet) / speed_sq) + allowance, 0.028, 0.36)
+
+## Road-wheel angle for a person's steering input (-1..1).  The first part is the angle
+## that geometry needs to corner at the limit; the cubic part adds the tyre slip angle, so
+## small inputs stay calm and full input makes the front tyres bite hard.
+static func driver_angle(input: float, v: float, wet: float = 0.0) -> float:
+	var x := clampf(input, -1.0, 1.0)
+	var geometric := minf(atan(WHEELBASE * corner_grip(v, wet) / maxf(v * v, 1.0)), 0.40)
+	var bite := lerpf(0.090, 0.058, clampf((absf(v) - 12.0) / 40.0, 0.0, 1.0))
+	return clampf(x * geometric + x * x * x * bite, -MAX_LOCK, MAX_LOCK)
 
 func step(dt: float) -> void:
 	wall_hit = 0.0
@@ -268,17 +284,19 @@ func _substep(dt: float) -> void:
 	var grip_f := mu * load_f * grip_front
 	var grip_r := mu * REAR_GRIP * load_r * grip_rear
 
-	# Steering: speed-clamped lock, plus automatic counter-steer while the tail is out.
-	var lock := max_steer_at(vx, wetness)
+	# Steering, plus automatic counter-steer while the tail is out.
+	var input := clampf(steer_input, -1.0, 1.0)
+	var lock := max_steer_at(vx, wetness) if direct_steer else absf(driver_angle(1.0, vx, wetness))
 	var rear_slide := atan2(vy - AXLE_R * yaw_rate, vx_abs)
-	var wanted := clampf(steer_input, -1.0, 1.0) * lock
+	var wanted := input * lock if direct_steer else driver_angle(input, vx, wetness)
 	var command := wanted
 	if signf(rear_slide) == signf(wanted) and absf(wanted) > 0.01:
 		command = wanted * (1.0 + minf(absf(rear_slide) * 3.0, 1.0))
 	if stability_assist and v > 10.0 and vx > 0.0 and absf(rear_slide) > 0.07:
 		command += signf(rear_slide) * minf((absf(rear_slide) - 0.07) * 0.8, 0.16)
 	command += steer_pull * lock * clampf(v / 30.0, 0.0, 1.0)
-	steer = move_toward(steer, clampf(command, -0.4, 0.4), dt * 2.2)
+	var reach := 0.4 if direct_steer else MAX_LOCK + 0.04
+	steer = move_toward(steer, clampf(command, -reach, reach), dt * (2.2 if direct_steer else 7.0))
 
 	slip_angle_front = atan2(vy + AXLE_F * yaw_rate, vx_abs) - steer * direction
 	slip_angle_rear = atan2(vy - AXLE_R * yaw_rate, vx_abs)
@@ -363,8 +381,16 @@ func _substep(dt: float) -> void:
 	if stability_assist and vx > 6.0:
 		var limit := mu * (G + downforce / MASS) / vx
 		var target := clampf(vx * tan(wanted) / WHEELBASE, -limit, limit)
+		var gain := 2500.0
+		if not direct_steer:
+			# A person's input asks for that share of the fastest turn possible right now,
+			# and the assist pulls the nose there at once.
+			target = input * minf(vx * tan(lock) / WHEELBASE, limit * 0.97)
+			gain = 11000.0
 		var over := absf(yaw_rate) > absf(target) + 0.02 or signf(yaw_rate) != signf(target)
-		moment += clampf((target - yaw_rate) * (19000.0 if over else 2500.0), -12000.0, 12000.0)
+		# A person's sharper steering needs firmer catching once the nose overshoots.
+		var catch := 19000.0 if direct_steer else 42000.0
+		moment += clampf((target - yaw_rate) * (catch if over else gain), -18000.0, 18000.0)
 
 	var was_forward := vx > 0.0
 	vx += (ax + vy * yaw_rate) * dt

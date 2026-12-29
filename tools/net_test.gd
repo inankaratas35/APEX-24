@@ -36,7 +36,7 @@ func _setup() -> void:
 			_finish(false, "network failure: " + key))
 	if role == "host":
 		GameState.local_driver = 0
-		GameState.config = {"track": 3, "laps": 2, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true, "damage": 2, "start_ghost": true}
+		GameState.config = {"track": 3, "laps": 2, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true, "damage": 2, "ghost_mode": true}
 		if not Net.host(PORT):
 			_finish(false, "could not host")
 	else:
@@ -85,6 +85,10 @@ func _stage(race: Node) -> void:
 	if _race_time < 12.0:
 		return
 	var picks := _picks(race)
+	# A pile-up zone that follows one car, so clients see it ghosted.
+	var haunted: FormulaCarController = race.cars[picks[3]]
+	race.ghosts.zones.clear()
+	race.ghosts.zones.append({"pos": haunted.position, "s": haunted.s, "time": 1.0})
 	if not _staged:
 		_staged = true
 		var hurt: FormulaCarController = race.cars[picks[0]]
@@ -98,7 +102,6 @@ func _stage(race: Node) -> void:
 		boxed.lateral = race.track.pit_lateral(TrackGenerator.PIT_BOX_OFFSET)
 		boxed.pit_state = PitSystem.State.SERVICE
 		boxed.pit_timer = 20.0
-		race.cars[picks[3]].ghost_timer = 20.0
 		for i in race.cars.size():
 			if race.peers[i] > 1:
 				var car: FormulaCarController = race.cars[i]

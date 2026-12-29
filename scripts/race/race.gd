@@ -16,6 +16,7 @@ var audio: RaceAudio
 var driver_input: DriverInput
 var weather_fx: WeatherFx
 var debris: DebrisPool
+var guide: RacingLineRenderer
 var pit: PitSystem
 var ghosts: GhostSystem
 var damage_mode: int = DamageModel.Mode.STANDARD
@@ -23,6 +24,7 @@ var hud: CanvasLayer
 var pause_menu: CanvasLayer
 var authority := true
 var visuals := true
+var force_visuals := false       # lets a headless test run the presentation code
 ## Test hooks: drive the local car with the AI, or keep the scene open after the flag.
 var autopilot := false
 var end_enabled := true
@@ -40,11 +42,11 @@ var _end_delay := 0.0
 var _closed := false
 var _scrape := 0.0
 var _pit_seen: Array[int] = []
-var _crews: Dictionary = {}       # car index -> PitCrew
-var _gun_delay := -1.0
+var _crews: Dictionary = {}       # car index -> PitCrewDuo
+var _beacon: PitBeacon
 
 func _ready() -> void:
-	visuals = DisplayServer.get_name() != "headless"
+	visuals = force_visuals or DisplayServer.get_name() != "headless"
 	authority = Net.mode != Net.Mode.CLIENT
 	if GameState.grid.is_empty():
 		GameState.grid = GameState.build_grid({1: GameState.local_driver}, true, 1)
@@ -60,12 +62,17 @@ func _ready() -> void:
 	env.setup(config["weather"], data.get("sunset", false))
 	track.compute_speed_profile(1.0)
 	pit = PitSystem.new(track)
-	ghosts = GhostSystem.new(track, bool(config.get("start_ghost", true)))
+	ghosts = GhostSystem.new(track, bool(config.get("ghost_mode", true)))
 
 	damage_mode = int(config.get("damage", DamageModel.Mode.STANDARD))
 	if visuals:
 		debris = DebrisPool.new()
 		add_child(debris)
+		guide = RacingLineRenderer.new()
+		add_child(guide)
+		guide.build(track)
+		_beacon = PitBeacon.new()
+		add_child(_beacon)
 
 	for i in GameState.grid.size():
 		var entry: Dictionary = GameState.grid[i]
@@ -82,6 +89,9 @@ func _ready() -> void:
 		var tyre := TireSet.suited(env.wetness)
 		if int(entry["peer"]) == 0:
 			tyre = TireSet.suited(env.wetness, [TireSet.Compound.SOFT, TireSet.Compound.MEDIUM, TireSet.Compound.MEDIUM, TireSet.Compound.HARD][car.driver_index % 4])
+		# The set this player picked before the race; a client's choice reaches the host with its inputs.
+		if int(entry["peer"]) == Net.my_id() and Settings.start_tyre >= 0:
+			tyre = Settings.start_tyre
 		car.tyres.fit(tyre)
 		car.next_compound = tyre
 		_pit_seen.append(PitSystem.State.NONE)
@@ -258,6 +268,8 @@ func _step_authority(delta: float, racing: bool) -> void:
 		if i != local_index:
 			if peers[i] > 0 and Net.inputs.has(peers[i]):
 				_apply_input(car, Net.inputs[peers[i]])
+				if not racing and car.tyres.compound != car.next_compound:
+					car.tyres.fit(car.next_compound)
 			elif ais[i] != null:
 				ais[i].update(cars, delta, racing)
 		# Cars are held on the grid until the lights go out.
@@ -271,6 +283,7 @@ func _apply_input(car: FormulaCarController, input: Dictionary) -> void:
 	car.throttle = input["throttle"]
 	car.brake = input["brake"]
 	car.steer_input = input["steer"]
+	car.direct_steer = false
 	InputFlags.apply(car, int(input["flags"]))
 
 func _step_client(delta: float, racing: bool) -> void:
@@ -334,7 +347,7 @@ func _collide(active: Array, both: bool) -> void:
 				continue
 			var b: FormulaCarController = cars[b_index]
 			# Cars in the pit lane pass through each other.
-			if a.ghost or b.ghost or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE:
+			if a.ghost or b.ghost or a.merging or b.merging or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE:
 				continue
 			if a.position.distance_squared_to(b.position) > 36.0 or absf(a.position.y - b.position.y) > 2.0:
 				continue
@@ -404,6 +417,8 @@ func _apply_condition_state(i: int, state: Dictionary) -> void:
 	car.ghost = state["ghost"]
 	car.pit_state = state["pit"]
 	car.pit_timer = state["pit_timer"]
+	if i != local_index:
+		car.next_compound = state["next_compound"]   # colours that car's crew and new tyres
 	if i != local_index or before == car.pit_state:
 		return
 	# Mirror what the stop did to this driver's own requests.
@@ -517,6 +532,7 @@ func _process(delta: float) -> void:
 		return
 	rig.update_camera(delta)
 	var me := local_car()
+	guide.update_for(me, Settings.racing_line)
 	rig.look_back = Input.is_action_pressed("look_back")
 	driver_input.feedback(me, delta)
 	var cam := rig.camera.global_position
@@ -531,10 +547,7 @@ func _process(delta: float) -> void:
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
 		_present_pit(i, car)
 	_pulse_pit_box()
-	if _gun_delay >= 0.0:
-		_gun_delay -= delta
-		if _gun_delay < 0.0:
-			audio.play("wheel_gun", -3.0)
+	_place_beacon()
 	var sheltered := track.in_tunnel(me.s)
 	weather_fx.update_weather(rig.camera, 0.0 if sheltered else env.rain)
 	_update_audio(me, delta, sheltered)
@@ -549,31 +562,68 @@ func _pulse_pit_box() -> void:
 	var mine := track.pit_box_materials[PitSystem.team_index(me)]
 	mine.emission_energy_multiplier = 2.6 + 1.8 * sin(Time.get_ticks_msec() * 0.008) if wanted else 0.7
 
-## Crew, jacks and pit sounds follow each car's pit state, on host and clients alike.
+## Where a car's stall is: its transform on the lane.
+func box_transform(car: FormulaCarController) -> Transform3D:
+	var s := track.pit_s(track.pit_box_u(PitSystem.team_index(car)))
+	return Transform3D(Basis(Vector3.UP, track.yaw_at(s)), track.point_at(s, track.pit_lateral(TrackGenerator.PIT_BOX_OFFSET)))
+
+func _place_beacon() -> void:
+	var me := local_car()
+	if not _beacon.has_meta("set"):
+		_beacon.set_meta("set", true)
+		_beacon.setup(RosterData.team_of(me.driver_index)["primary"])
+		_beacon.transform = box_transform(me)
+	var guiding := me.pit_state == PitSystem.State.ENTRY or (me.pit_state == PitSystem.State.NONE and me.pit_request)
+	_beacon.show_for(guiding, me.pit_state == PitSystem.State.SERVICE)
+
+## The crew appears as a car nears its box, works while it is held and cheers it away.
 func _present_pit(i: int, car: FormulaCarController) -> void:
 	var state := car.pit_state
 	var held := state == PitSystem.State.SERVICE
-	car.visual.position.y = move_toward(car.visual.position.y, 0.11 if held else 0.0, 0.02)
+	if car.visual != null:
+		car.visual.position.y = move_toward(car.visual.position.y, 0.11 if held else 0.0, 0.02)
+	var crew: PitCrewDuo = _crews.get(i) if is_instance_valid(_crews.get(i)) else null
+	var closing := state == PitSystem.State.ENTRY and fposmod(track.pit_box_u(PitSystem.team_index(car)) - track.pit_u(car.s), track.length) < 60.0
+	if crew == null and (held or closing):
+		crew = PitCrewDuo.new()
+		add_child(crew)
+		var at := box_transform(car)
+		# A second car of a team stops a little short of the shared box.
+		if held:
+			at.origin = car.position
+		crew.transform = at
+		crew.setup(track.pit_side, car.next_compound)
+		crew.look_target = car
+		crew.wheel_started.connect(_on_wheel_change.bind(i))
+		_crews[i] = crew
+		if i == local_index and not held:
+			hud.crew_says(Loc.t("crew_hello"), 2.5)
 	if state == _pit_seen[i]:
 		return
 	var before := _pit_seen[i]
 	_pit_seen[i] = state
 	if held:
-		var crew := PitCrew.new()
-		add_child(crew)
-		crew.global_transform = Transform3D(Basis(Vector3.UP, car.yaw), car.position)
-		crew.setup(RosterData.team_of(car.driver_index)["primary"], maxf(car.pit_timer, PitSystem.TYRE_TIME))
-		_crews[i] = crew
+		crew.start_service(maxf(car.pit_timer, PitSystem.TYRE_TIME), car.next_compound)
 		if i == local_index:
 			audio.play("car_jack", -4.0)
-			_gun_delay = 0.4
+			hud.crew_says(Loc.t("crew_start"), 2.0)
 	elif before == PitSystem.State.SERVICE:
-		if _crews.has(i) and is_instance_valid(_crews[i]):
-			_crews[i].dismiss()
-		_crews.erase(i)
+		if crew != null:
+			crew.release()
 		if i == local_index:
 			audio.play("car_jack", -5.0, 0.8)
 			audio.play("pit_release", -5.0)
+			hud.crew_says(Loc.t("crew_go"), 2.5)
+	elif state == PitSystem.State.NONE and crew != null:
+		crew.release()
+
+## The robot has reached a wheel: gun sound and the new sidewall on that corner.
+func _on_wheel_change(wheel: int, i: int) -> void:
+	var car: FormulaCarController = cars[i]
+	if car.visual != null:
+		car.visual.preview_compound(wheel, car.next_compound)
+	if i == local_index:
+		audio.play("wheel_gun", -5.0, 1.0 + wheel * 0.04)
 
 func _update_audio(me: FormulaCarController, delta: float, sheltered: bool) -> void:
 	var moving := me.speed() > 8.0

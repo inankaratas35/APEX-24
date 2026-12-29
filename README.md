@@ -31,8 +31,18 @@ Or from a terminal: `godot --path .`
 | Reset to track | R | B |
 | Pause | Esc | Start |
 
-Driving assists (traction control, stability, ABS, automatic pit limiter, pit lane steering) and
-vibration are in **Settings > Driving**.
+Steering sensitivity, the racing line (full / corners only / off), the upcoming-corner arrow, driving
+assists (traction control, stability, ABS, automatic pit limiter, pit lane steering) and vibration are
+in **Settings > Driving**. The starting tyre and ghost mode are chosen in race setup.
+
+## Finding your way
+
+- **Racing line:** chevrons on the road, green for full throttle, yellow to ease off, red to brake. Red
+  comes earlier when you arrive too fast.
+- **Corners:** chevron walls on the outside of every turn, 150 / 100 / 50 m braking boards before the
+  heavy ones, and a HUD arrow with the distance.
+- **Pit lane:** boards at 200 m and 100 m, paint on the road, a lit **PIT STOP** arch over the entry,
+  a beacon over your stall and the lane on the minimap.
 
 ## Race systems
 
@@ -41,8 +51,11 @@ vibration are in **Settings > Driving**.
 - **Pit stops and tyres:** all ten circuits have a drivable pit lane with an 80 km/h limit. Five compounds
   (Soft, Medium, Hard, Intermediate, Wet) with wear and temperature. Press **B**, drive into the lane and
   the car stops in your team box, gets new tyres and repairs, and drives out.
-- **Ghost mode:** cars in a pile-up, stopped, spinning, the wrong way or leaving the pits pass through other
-  cars (barriers stay solid) and only turn solid again once clearly apart. Optional for the first five seconds.
+- **Box crew:** Şef Düdük, a little purple van with a screen for a face, waves you in while Cıvata, a
+  one-eyed robot on tracks, changes all four wheels.
+- **Ghost mode** (on by default, can be turned off): in a pile-up of three or more cars, the cars there and
+  those arriving pass through each other (barriers stay solid) and only turn solid again once clearly
+  apart. Nobody is ghosted at the start of a race.
 
 ## Graphics
 
@@ -76,6 +89,9 @@ python tools/validate_project.py
 python tools/validate_audio.py
 godot --headless --path . res://tools/smoke_test.tscn -- all 1     # 10 tracks, 24 AI cars
 godot --headless --path . res://tools/handling_test.tscn           # real keyboard and gamepad events
+godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends
+godot --headless --path . res://tools/input_test.tscn
+godot --headless --path . res://tools/guide_test.tscn              # corner and pit guidance, box crew
 godot --headless --path . res://tools/damage_test.tscn
 godot --headless --path . res://tools/pit_test.tscn                # full pit cycle on every track
 godot --headless --path . res://tools/ghost_test.tscn

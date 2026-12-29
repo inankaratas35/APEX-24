@@ -16,6 +16,7 @@ var _map: Minimap
 var _damage: DamageWidget
 var _tyre: TyreWidget
 var _pit: PitPanel
+var _turn: TurnIndicator
 var _lights: HBoxContainer
 var _lamps: Array[Panel] = []
 var _banner: Label
@@ -98,6 +99,11 @@ func setup(race_node: Node) -> void:
 	root.add_child(_pit)
 	UiKit.place(_pit, Control.PRESET_CENTER_BOTTOM, 22)
 
+	_turn = TurnIndicator.new()
+	_turn.setup(race)
+	root.add_child(_turn)
+	UiKit.place(_turn, Control.PRESET_CENTER_TOP, 24)
+
 	_map = Minimap.new()
 	_map.setup(race.track, race.cars, race.local_index)
 	root.add_child(_map)
@@ -122,6 +128,9 @@ func setup(race_node: Node) -> void:
 	UiKit.place(_banner, Control.PRESET_CENTER_TOP, 190)
 	show_banner(String(race.track.data["name"]), 4.0)
 	race.director.lap_completed.connect(_on_lap)
+
+func crew_says(text: String, seconds: float) -> void:
+	_pit.say(text, seconds)
 
 func set_lights(n: int) -> void:
 	_lights.visible = true
@@ -165,6 +174,7 @@ func refresh(delta: float) -> void:
 		_leds[i].color = on if i < lit else Color(0.12, 0.13, 0.16)
 	_damage.refresh(delta)
 	_pit.refresh(delta)
+	_turn.refresh()
 	_tyre.queue_redraw()
 	_ers.value = me.ers
 	var available: bool = race.track.in_drs_zone(me.s)

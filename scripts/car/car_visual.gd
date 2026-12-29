@@ -247,6 +247,13 @@ func set_ghost(on: bool) -> void:
 		mesh.transparency = 0.65 if on else 0.0
 		mesh.material_overlay = _ghost_overlay if on else null
 
+## One corner shows its new tyre while the crew is still at work on the others.
+func preview_compound(wheel: int, compound: int) -> void:
+	var tyre: GeometryInstance3D = _tyres[wheel]
+	tyre.set_instance_shader_parameter("compound_color", TireSet.COLORS[compound])
+	tyre.set_instance_shader_parameter("treaded", 0.0 if TireSet.is_slick(compound) else 1.0)
+	_compound = -1
+
 ## Sidewall colour and tread, as per-instance uniforms so all cars share one material.
 func set_compound(compound: int) -> void:
 	if compound == _compound:
@@ -299,7 +306,8 @@ func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led
 		# Mirrored wheels spin the other way in their local frame.
 		_wheels[i].rotation.x = _spin if i % 2 == 1 else -_spin
 	for p in _steer_pivots:
-		p.rotation.y = -steer
+		# Drawn a little larger than the physics angle, which is a few degrees at speed.
+		p.rotation.y = -clampf(steer * 1.5, -0.5, 0.5)
 	_flap_angle = move_toward(_flap_angle, 1.0 if drs_open else 0.0, delta * 6.0)
 	if _flap != null:
 		_flap.rotation.x = lerpf(-0.6, -0.02, _flap_angle)

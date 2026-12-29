@@ -34,10 +34,10 @@ func setup(camera: Camera3D, debris: DebrisPool) -> void:
 		add_child(emitter)
 		emitter.position = Vector3(-2, 0.5, 0)
 		emitter.emitting = true
-	var crew := PitCrew.new()
+	var crew := PitCrewDuo.new()
 	add_child(crew)
 	crew.position = Vector3(-4, 0, 0)
-	crew.setup(Color(0.8, 0.1, 0.1), 2.0)
+	crew.setup(1.0, TireSet.Compound.MEDIUM)
 	if debris != null:
 		debris.spark(ahead + Vector3.UP, 0.0)
 		debris.shatter(ahead + Vector3.UP, Vector3.ZERO, 4)

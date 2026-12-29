@@ -56,7 +56,7 @@ func update_camera(delta: float) -> void:
 	var facing := -1.0 if look_back else 1.0
 	match mode:
 		0:
-			_yaw = lerp_angle(_yaw, target.yaw, 1.0 - exp(-delta * 7.0))
+			_yaw = lerp_angle(_yaw, target.yaw, 1.0 - exp(-delta * 11.0))
 			# Snap the chase camera round instead of swinging it through the car.
 			if look_back != _looked_back:
 				_yaw = target.yaw

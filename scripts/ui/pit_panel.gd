@@ -5,6 +5,8 @@ extends VBoxContainer
 var race: Node
 var _radio: Label
 var _status: Label
+var _crew: Label
+var _crew_time := 0.0
 var _menu: PanelContainer
 var _rows: Array[Label] = []
 var _show_time := 0.0
@@ -18,6 +20,7 @@ func setup(race_node: Node) -> void:
 	add_theme_constant_override("separation", 6)
 	_radio = _banner_label(30, Color(1.0, 0.85, 0.15))
 	_status = _banner_label(26, Color.WHITE)
+	_crew = _banner_label(24, Color(1.0, 0.86, 0.2))
 	_menu = UiKit.panel(10)
 	_menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var v := UiKit.vbox(1)
@@ -40,7 +43,14 @@ func _banner_label(size: int, colour: Color) -> Label:
 	add_child(l)
 	return l
 
+## Radio line from the box crew.
+func say(text: String, seconds: float) -> void:
+	_crew.text = text
+	_crew_time = seconds
+
 func refresh(delta: float) -> void:
+	_crew_time = maxf(_crew_time - delta, 0.0)
+	_crew.visible = _crew_time > 0.0
 	var car: FormulaCarController = race.local_car()
 	var choice := "%s|%d|%s" % [car.pit_request, car.next_compound, car.repair_selected]
 	if _last != "" and choice != _last:

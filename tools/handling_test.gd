@@ -213,8 +213,10 @@ func _launch(weather: String) -> void:
 			print("    rel %d yawr=%.3f steer=%.4f in=%.2f beta=%.3f lat=%.2f" % [i, car.yaw_rate, car.steer, car.steer_input, _beta(car), car.lateral])
 	var turned := absf(angle_difference(yaw0, car.yaw))
 	_check(hits == 0, "[%s] 300 km/h tap: no barrier contact (lateral %.1f m)" % [weather, car.lateral])
-	_check(peak < 0.42, "[%s] 300 km/h tap: peak yaw rate %.2f rad/s" % [weather, peak])
-	_check(turned < 0.14, "[%s] 300 km/h tap: heading changed %.3f rad" % [weather, turned])
+	# Sharp steering turns a tap into a real nudge; it must still stay near the grip limit
+	# (about 0.65 rad/s dry at this speed) and stop as soon as the key is up.
+	_check(peak < 0.80, "[%s] 300 km/h tap: peak yaw rate %.2f rad/s" % [weather, peak])
+	_check(turned < 0.17, "[%s] 300 km/h tap: heading changed %.3f rad" % [weather, turned])
 	_check(absf(car.yaw_rate) < 0.04, "[%s] 300 km/h tap: settles after release (%.3f rad/s)" % [weather, car.yaw_rate])
 	# Fast weave on the throttle, then hard braking while still steering.
 	_release_all()

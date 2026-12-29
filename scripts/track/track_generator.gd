@@ -19,6 +19,8 @@ const PIT_OUTER_OFFSET := 9.2
 const PIT_FIRST_BOX := 76.0
 const PIT_BOX_SPACING := 11.0
 const PIT_SPEED := 22.2          # 80 km/h
+const MEDIUM := 1
+const SHARP := 2
 
 var data: Dictionary = {}
 var path: Path3D
@@ -44,6 +46,9 @@ var start_lamps: Array[StandardMaterial3D] = []
 var pit_side := -1.0             # -1 left of the racing direction, +1 right
 var pit_start := 0.0             # arc length where the entry begins
 var pit_box_materials: Array[StandardMaterial3D] = []
+## Every turn worth warning about, in lap order: start_s, apex_s, end_s, dir (+1 right,
+## -1 left), angle (rad), speed (m/s at the apex), level (MEDIUM or SHARP), heavy (hard braking).
+var corners: Array[Dictionary] = []
 var _hash: Dictionary = {}
 
 func build(track_index: int, visuals: bool = true) -> void:
@@ -56,6 +61,7 @@ func build(track_index: int, visuals: bool = true) -> void:
 	_build_pit_geometry()
 	_compute_racing_line()
 	compute_speed_profile(1.0)
+	_find_corners()
 	_find_drs_zones()
 	if data.has("tunnel"):
 		tunnel_range = [float(data["tunnel"][0]) * length, float(data["tunnel"][1]) * length]
@@ -66,6 +72,9 @@ func build(track_index: int, visuals: bool = true) -> void:
 		var scenery := SceneryBuilder.new()
 		add_child(scenery)
 		scenery.build(self)
+		var signs := SignBuilder.new()
+		add_child(signs)
+		signs.build(self)
 
 func _sample_spline() -> void:
 	var points: Array = data["points"]
@@ -216,6 +225,74 @@ func compute_speed_profile(grip: float) -> void:
 			var next := line_speed[(i + 1) % count]
 			line_speed[i] = minf(line_speed[i], sqrt(next * next + 2.0 * decel * step))
 
+func _find_corners() -> void:
+	corners.clear()
+	# Start on a straight so no corner is cut in two by the lap wrapping.
+	var origin := 0
+	for i in count:
+		if absf(curvature[i]) < 0.002:
+			origin = i
+			break
+	var runs: Array = []          # [first, last, sign] in samples counted from origin
+	var first := -1
+	var turning := 0.0
+	for n in count + 1:
+		var k := curvature[(origin + n) % count] if n < count else 0.0
+		var side := signf(k) if absf(k) > 1.0 / 170.0 else 0.0
+		if first >= 0 and side != turning:
+			if not runs.is_empty() and runs[-1][2] == turning and (first - int(runs[-1][1])) * step < 15.0:
+				runs[-1][1] = n - 1
+			else:
+				runs.append([first, n - 1, turning])
+			first = -1
+		if first < 0 and side != 0.0:
+			first = n
+			turning = side
+	for run in runs:
+		var angle := 0.0
+		var apex: int = run[0]
+		for n in range(run[0], int(run[1]) + 1):
+			var i: int = (origin + n) % count
+			angle += absf(curvature[i]) * step
+			if line_speed[i] < line_speed[(origin + apex) % count]:
+				apex = n
+		if angle < 0.35:
+			continue
+		var speed := line_speed[(origin + apex) % count]
+		# Sharp: a right-angle or hairpin, or anything that needs walking pace.
+		var level := SHARP if speed < 21.0 or (angle > 1.45 and speed < 45.0) else (MEDIUM if speed < 74.0 else 0)
+		if level == 0:
+			continue
+		# Walk back up the braking curve to the speed carried into it.
+		var back: int = (origin + int(run[0])) % count
+		var entry := line_speed[back]
+		for n in int(320.0 / step):
+			var earlier := (back - n - 1 + count) % count
+			if line_speed[earlier] < entry - 0.01:
+				break
+			entry = line_speed[earlier]
+		corners.append({"start_s": ((origin + int(run[0])) % count) * step, "apex_s": ((origin + apex) % count) * step,
+			"end_s": ((origin + int(run[1])) % count) * step, "dir": -int(run[2]), "angle": angle, "speed": speed,
+			"level": level, "heavy": entry - speed > 22.0})
+
+## The next warned-about corner within `reach` metres of `s`, or the one being entered.
+## Returns {} or the corner with "distance" (0 once turning).
+func next_corner(s: float, reach: float) -> Dictionary:
+	var best := {}
+	var nearest := reach
+	for corner in corners:
+		var turning_for := fposmod(s - float(corner["start_s"]), length)
+		if turning_for <= fposmod(float(corner["apex_s"]) - float(corner["start_s"]), length):
+			var inside: Dictionary = corner.duplicate()
+			inside["distance"] = 0.0
+			return inside
+		var ahead := fposmod(float(corner["start_s"]) - s, length)
+		if ahead <= nearest:
+			nearest = ahead
+			best = corner.duplicate()
+			best["distance"] = ahead
+	return best
+
 func _find_drs_zones() -> void:
 	drs_zones.clear()
 	var runs: Array = []
@@ -289,11 +366,11 @@ func _build_pit_geometry() -> void:
 		if u > PIT_TAPER * 0.7 and u < PIT_LENGTH - PIT_TAPER * 0.7:
 			walls[i] = half_width + PIT_OUTER_OFFSET
 		u += step * 0.5
-	# A little more run-off on the approach, where cars brake and turn in.
-	u = -80.0
+	# Generous run-off on the approach, so a late or wide turn-in never meets a barrier.
+	u = -110.0
 	while u < 8.0:
 		var i := index_at(pit_start + u)
-		var wide := half_width + 4.5 * clampf((u + 80.0) / 40.0, 0.0, 1.0)
+		var wide := half_width + 7.5 * clampf((u + 110.0) / 60.0, 0.0, 1.0)
 		var probe := pos[i] + right[i] * pit_side * (wide + 0.5)
 		if wide > walls[i] and clearance(probe, half_width + 6.0) > half_width + 1.5:
 			walls[i] = wide

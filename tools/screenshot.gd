@@ -1,7 +1,8 @@
 extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
-## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost
+## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
+##       corner | pitentry | crew
 
 var out_dir := "user://"
 var shot := "race"
@@ -47,7 +48,7 @@ func _run(track: int, weather: String) -> void:
 		return
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["damage", "pit", "ghost"]
+	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -81,12 +82,35 @@ func _run(track: int, weather: String) -> void:
 
 ## Looks at `car` from an offset in its own frame.
 func _look(race: Node, car: FormulaCarController, offset: Vector3, height: float = 0.5) -> void:
+	race.set_process(false)
 	race.rig.set_process(false)
 	race.rig.set_physics_process(false)
 	var basis := Basis(Vector3.UP, car.yaw)
 	race.rig.camera.global_position = car.position + basis * offset
 	race.rig.camera.look_at(car.position + Vector3.UP * height)
 	race.rig.camera.fov = 55.0
+
+## Sends every other car to the far side of the lap.
+func _clear_road(race: Node) -> void:
+	var t: TrackGenerator = race.track
+	race.hud.show_banner("", 0.0)
+	for i in race.cars.size():
+		if i != race.local_index:
+			var other: FormulaCarController = race.cars[i]
+			other.s = fposmod(t.length * 0.5 + i * 7.0, t.length)
+			other.idx = t.index_at(other.s)
+			other.place(t.point_at(other.s), t.yaw_at(other.s))
+
+## The player's car on the racing line at `s`, showing `speed` on the instruments.
+func _drive_to(race: Node, s: float, speed: float) -> void:
+	var t: TrackGenerator = race.track
+	var car: FormulaCarController = race.local_car()
+	var lateral := t.line[t.index_at(s)]
+	car.s = s
+	car.idx = t.index_at(s)
+	car.place(t.point_at(s, lateral), t.yaw_at(s))
+	car.lateral = lateral
+	car.vx = speed
 
 func _staged(race: Node, tag: String) -> void:
 	await _frames(20)
@@ -132,6 +156,63 @@ func _staged(race: Node, tag: String) -> void:
 		race.rig.camera.look_at(t.point_at(t.pit_s(95.0), t.pit_lateral(4.0)))
 		await _frames(10)
 		await _capture(tag + "_lane")
+	elif shot == "corner":
+		_clear_road(race)
+		var corner: Dictionary = t.corners[0]
+		for c in t.corners:
+			if c["level"] == TrackGenerator.SHARP and c["heavy"]:
+				corner = c
+				break
+		for entry in [["approach", 135.0, 82.0], ["braking", 75.0, 74.0], ["turnin", 12.0, 40.0]]:
+			_drive_to(race, fposmod(float(corner["start_s"]) - entry[1], t.length), entry[2])
+			await _frames(40)
+			await _capture(tag + "_" + entry[0])
+	elif shot == "pitentry":
+		_clear_road(race)
+		car.pit_request = true
+		for metres in [150.0, 70.0, 12.0]:
+			_drive_to(race, fposmod(t.pit_start - metres, t.length), 70.0)
+			await _frames(40)
+			await _capture(tag + "_%dm" % int(metres))
+		# The road paint seen from above the approach.
+		race.set_process(false)
+		var from := t.point_at(t.pit_s(t.length - 80.0))
+		race.rig.camera.global_position = from + Vector3.UP * 26.0
+		race.rig.camera.look_at(t.point_at(t.pit_s(t.length - 48.0), t.pit_side * 3.0))
+		await _frames(5)
+		await _capture(tag + "_paint")
+	elif shot == "crew":
+		_clear_road(race)
+		var at: Transform3D = race.box_transform(car)
+		var s: float = t.pit_s(race.pit.box_u(car, race.cars))
+		car.s = s
+		car.idx = t.index_at(s)
+		car.place(at.origin, t.yaw_at(s))
+		car.lateral = t.pit_lateral(TrackGenerator.PIT_BOX_OFFSET)
+		car.stop()
+		car.next_compound = TireSet.Compound.SOFT
+		car.pit_state = PitSystem.State.SERVICE
+		car.pit_timer = 8.0
+		await _frames(2)
+		await get_tree().create_timer(1.1).timeout
+		_look(race, car, Vector3(t.pit_side * -4.6, 2.6, -5.6), 0.6)
+		await _frames(3)
+		await _capture(tag + "_front")
+		await get_tree().create_timer(1.6).timeout
+		_look(race, car, Vector3(t.pit_side * -3.0, 4.6, 6.6), 0.4)
+		await _frames(3)
+		await _capture(tag + "_rear")
+		var crew: PitCrewDuo = race._crews[race.local_index]
+		# Both characters up close.
+		race.rig.camera.global_position = crew.boss.global_position + crew.global_basis * Vector3(t.pit_side * -2.6, 1.5, -2.6)
+		race.rig.camera.look_at(crew.boss.global_position + Vector3.UP * 0.7)
+		race.rig.camera.fov = 45.0
+		await _frames(3)
+		await _capture(tag + "_boss")
+		race.rig.camera.global_position = crew.helper.global_position + crew.helper.global_basis * Vector3(1.6, 1.4, -2.4)
+		race.rig.camera.look_at(crew.helper.global_position + Vector3.UP * 0.6)
+		await _frames(3)
+		await _capture(tag + "_helper")
 	elif shot == "ghost":
 		var s := car.s
 		for k in 4:

@@ -21,8 +21,8 @@ static func build(v: VBoxContainer, setter: Callable, editable: bool) -> void:
 	var damage := UiKit.option([Loc.t("off"), Loc.t("damage_visual"), Loc.t("damage_standard"), Loc.t("damage_realistic")], int(config.get("damage", 2)), func(i: int) -> void: setter.call("damage", i))
 	for control in [track, laps, sky, difficulty, damage]:
 		control.disabled = not editable
-	var start_ghost := UiKit.toggle(bool(config.get("start_ghost", true)), func(on: bool) -> void: setter.call("start_ghost", on))
-	for control in [equal, fill, start_ghost]:
+	var ghost := UiKit.toggle(bool(config.get("ghost_mode", true)), func(on: bool) -> void: setter.call("ghost_mode", on))
+	for control in [equal, fill, ghost]:
 		control.disabled = not editable
 	v.add_child(UiKit.row(Loc.t("track"), track, 230))
 	v.add_child(UiKit.row(Loc.t("laps"), laps, 230))
@@ -31,4 +31,11 @@ static func build(v: VBoxContainer, setter: Callable, editable: bool) -> void:
 	v.add_child(UiKit.row(Loc.t("equal_perf"), equal, 230))
 	v.add_child(UiKit.row(Loc.t("ai_fill"), fill, 230))
 	v.add_child(UiKit.row(Loc.t("damage_system"), damage, 230))
-	v.add_child(UiKit.row(Loc.t("start_ghost"), start_ghost, 230))
+	v.add_child(UiKit.row(Loc.t("ghost_option"), ghost, 230))
+	# Each player's own choice, so it stays editable for lobby guests.
+	var tyres: Array = [Loc.t("tyre_auto")]
+	for i in 5:
+		tyres.append(Loc.t("tyre_%d" % i))
+	v.add_child(UiKit.row(Loc.t("start_tyre"), UiKit.option(tyres, Settings.start_tyre + 1, func(i: int) -> void:
+		Settings.start_tyre = i - 1
+		Settings.save_settings()), 230))

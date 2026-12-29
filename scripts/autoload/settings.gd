@@ -40,6 +40,10 @@ var traction := 2            # 0 off, 1 medium, 2 full
 var stability := true
 var abs_on := true
 var vibration := true
+var steer_sensitivity := 1.0     # 0.5 .. 1.5
+var racing_line := 0             # RacingLineRenderer.Mode: full, corners only, off
+var turn_icon := true
+var start_tyre := -1             # TireSet.Compound, -1 chooses for the weather
 var pit_limiter_auto := true
 var pit_assist := true
 
@@ -78,6 +82,10 @@ func load_settings() -> void:
 	vibration = bool(c.get_value("assists", "vibration", vibration))
 	pit_limiter_auto = bool(c.get_value("assists", "pit_limiter", pit_limiter_auto))
 	pit_assist = bool(c.get_value("assists", "pit_assist", pit_assist))
+	steer_sensitivity = clampf(float(c.get_value("assists", "steer_sensitivity", steer_sensitivity)), 0.5, 1.5)
+	racing_line = clampi(int(c.get_value("assists", "racing_line", racing_line)), 0, 2)
+	turn_icon = bool(c.get_value("assists", "turn_icon", turn_icon))
+	start_tyre = clampi(int(c.get_value("game", "start_tyre", start_tyre)), -1, 4)
 	driver_index = clampi(int(c.get_value("game", "driver", driver_index)), 0, 23)
 	var lang := String(c.get_value("game", "lang", "tr"))
 	(func() -> void:
@@ -106,6 +114,10 @@ func save_settings() -> void:
 	c.set_value("assists", "vibration", vibration)
 	c.set_value("assists", "pit_limiter", pit_limiter_auto)
 	c.set_value("assists", "pit_assist", pit_assist)
+	c.set_value("assists", "steer_sensitivity", steer_sensitivity)
+	c.set_value("assists", "racing_line", racing_line)
+	c.set_value("assists", "turn_icon", turn_icon)
+	c.set_value("game", "start_tyre", start_tyre)
 	c.save(PATH)
 
 func set_preset(index: int) -> void:

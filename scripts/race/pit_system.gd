@@ -97,7 +97,8 @@ func _transition(car: FormulaCarController, cars: Array, u: float, in_lane: bool
 			if u > TrackGenerator.PIT_LENGTH or (not in_lane and u > lane_end - 4.0) or (not in_lane and u < TrackGenerator.PIT_TAPER):
 				car.pit_state = State.NONE
 				car.pit_cancel = false
-				car.ghost_timer = maxf(car.ghost_timer, 2.5)
+				car.merging = true
+				car.merge_timer = 1.0
 
 ## Speed limiting and lane assist.
 func drive(car: FormulaCarController, cars: Array) -> void:
@@ -159,4 +160,5 @@ func _steer_to(car: FormulaCarController, lateral: float, look: float) -> void:
 	var angle := atan2(to.dot(car.side()), to.dot(car.forward()))
 	var distance := maxf(Vector2(to.x, to.z).length(), 3.0)
 	var delta := atan(2.0 * FormulaCarController.WHEELBASE * sin(angle) / distance)
+	car.direct_steer = true
 	car.steer_input = clampf(delta / FormulaCarController.max_steer_at(car.vx, car.wetness), -1.0, 1.0)

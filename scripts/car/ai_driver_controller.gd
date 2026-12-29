@@ -20,6 +20,7 @@ func _init(target: FormulaCarController, difficulty: int) -> void:
 	var skill := float(RosterData.driver(car.driver_index)["skill"])
 	pace = PACE[clampi(difficulty, 0, 2)] * (1.0 - (1.0 - skill) * 0.8)
 	car.pit_computer = true
+	car.direct_steer = true
 	car.substeps = 2
 	_reaction = 0.12 + fposmod(car.driver_index * 0.137, 0.3)
 	_dry_choice = [TireSet.Compound.SOFT, TireSet.Compound.MEDIUM, TireSet.Compound.MEDIUM, TireSet.Compound.HARD][car.driver_index % 4]

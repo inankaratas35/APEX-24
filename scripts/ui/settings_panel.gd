@@ -79,6 +79,26 @@ func _graphics_tab(v: VBoxContainer) -> void:
 		Settings.save_settings())))
 
 func _driving_tab(v: VBoxContainer) -> void:
+	var box := UiKit.hbox(10)
+	var slider := HSlider.new()
+	slider.min_value = 0.5
+	slider.max_value = 1.5
+	slider.step = 0.05
+	slider.value = Settings.steer_sensitivity
+	slider.custom_minimum_size = Vector2(200, 24)
+	var percent := UiKit.label("%d%%" % int(round(Settings.steer_sensitivity * 100.0)), 16)
+	percent.custom_minimum_size.x = 56
+	slider.value_changed.connect(func(value: float) -> void:
+		Settings.steer_sensitivity = value
+		percent.text = "%d%%" % int(round(value * 100.0))
+		Settings.save_settings())
+	box.add_child(slider)
+	box.add_child(percent)
+	v.add_child(UiKit.row(Loc.t("steer_sensitivity"), box))
+	v.add_child(UiKit.row(Loc.t("racing_line"), UiKit.option([Loc.t("line_full"), Loc.t("line_corners"), Loc.t("off")], Settings.racing_line, func(i: int) -> void:
+		Settings.racing_line = i
+		Settings.save_settings())))
+	_switch(v, "turn_icon", Settings.turn_icon, func(on: bool) -> void: Settings.turn_icon = on)
 	v.add_child(UiKit.row(Loc.t("traction"), UiKit.option([Loc.t("tc_off"), Loc.t("medium"), Loc.t("tc_full")], Settings.traction, func(i: int) -> void:
 		Settings.traction = i
 		Settings.save_settings())))
