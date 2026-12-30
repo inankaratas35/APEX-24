@@ -12,8 +12,8 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 
 - [x] 1A. Gamepad yön tuşları, basılı tutarak sıfırlama, yarış menüsü (reset_test, pad_test)
 - [x] 1B. Ayrı pit yolu, yanlışlıkla pite girme yok (pit_entry_test: 10 pist, 50 geniş çıkış + 20 bilerek giriş)
-- [ ] 1C. Radmin VPN adresi öne
-- [ ] 1D. Tam Hayalet modu
+- [x] 1C. Radmin VPN adresi öne (address_test; lobide her adres ayrı kopyala düğmesi)
+- [x] 1D. Tam Hayalet modu (full_ghost_test 24 araç 5 tur 0 temas; net full 1+2 temas 0)
 - [ ] 2.  Gerçek boyutta pistler (f1-circuits, MIT), tur sayıları ve süreleri
 - [ ] 3.  Gerçekçi araç modeli (parça parça generate_f1_car)
 - [ ] 4.  Yarış kontrolü: bayraklar, VSC, Safety Car, cezalar
@@ -26,3 +26,5 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 - 1A: L3 (hız sınırlayıcı) artık yalnız pit çevresinde açılır. Duraklatma menüsü odağı: hata yoktu (Godot bırakıyor), pad_test'e koruma eklendi.
 - 1B: pit yolu son virajın İÇ tarafında; 80 m ağız, 3 m çim + bariyer, otomatik pit yalnız bariyer başlangıcından sonra (offset >= PIT_GAP). Sabitler track_generator.gd; Aşama 2'de yeni pistlerde pit_entry_test tekrar koşulmalı. PIT_MOUTH_BEND: ağız dışa kıvrımda olmasın diye giriş kaydırılıyor.
 - 1B: yapay zekâ pite kendisi sürüyor (pit assist artık girişte direksiyona dokunmuyor).
+- 1D: Rule.FULL = 3 (sona eklendi). race.no_contact(): temas yok, döküntü araca çarpmaz, YZ frenlemez (kendi çizgisine yayılır), yakın araçlar saydam. AŞAMA 4'te: bu modda temas cezası/SC/VSC yok, yalnız sarı bayrak + yolda kalan araç kısa süre sonra kaldırılır.
+- Ağ testi Tam Hayalet: %LOCALAPPDATA%/Temp/apex24-gfx/net_full.sh (host'a "full" argümanı).

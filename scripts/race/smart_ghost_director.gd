@@ -2,9 +2,11 @@ class_name SmartGhostDirector
 extends RefCounted
 ## Decides who passes through whom.  SMART catches a car about to ram another one and ghosts
 ## only that car, and ghosts a blockage of three or more cars; PILEUP keeps just the second
-## part; OFF is full contact.  Host only; clients receive the flags.  Barriers stay solid.
+## part; OFF is full contact; FULL is no contact at all, for which nothing needs flagging.
+## Host only; clients receive the flags.  Barriers stay solid under every rule.
 
-enum Rule { SMART, PILEUP, OFF }
+# New rules go last: the number is what a room's settings carry.
+enum Rule { SMART, PILEUP, OFF, FULL }
 
 const CLUSTER_RADIUS := 14.0
 const CLUSTER_SIZE := 3
@@ -72,7 +74,7 @@ func update(cars: Array, dt: float, racing: bool, race_time: float) -> void:
 		_update_merge(cars, car, dt)
 		var in_pits := car.pit_state != PitSystem.State.NONE or track.in_pit_lane(car.s, car.lateral)
 		var spinning := speed > 4.0 and speed < 60.0 and (absf(atan2(car.vy, maxf(absf(car.vx), 1.0))) > 0.45 or absf(car.yaw_rate) > 1.9)
-		if rule != Rule.OFF and settled and not in_pits and (speed < SLOW or spinning or crashed or car.hit_timer > 0.0):
+		if protects() and settled and not in_pits and (speed < SLOW or spinning or crashed or car.hit_timer > 0.0):
 			involved.append(car)
 	# Only a pile-up opens a zone: at least three cars in trouble close together.
 	for car: FormulaCarController in involved:
@@ -85,13 +87,17 @@ func update(cars: Array, dt: float, racing: bool, race_time: float) -> void:
 		car.troll_timer = maxf(car.troll_timer - dt, 0.0)
 		car.recover_timer = maxf(car.recover_timer - dt, 0.0)
 		# A car just put back on its wheels is a ghost under every rule.
-		if car.recover_timer > 0.0 or (rule != Rule.OFF and (car.troll_timer > 0.0 or _in_zone(car))):
+		if car.recover_timer > 0.0 or (protects() and (car.troll_timer > 0.0 or _in_zone(car))):
 			_linger[i] = LINGER
 			car.ghost = true
 		elif car.ghost:
 			_linger[i] = float(_linger.get(i, 0.0)) - dt
 			if _linger[i] <= 0.0 and _clear(cars, car):
 				car.ghost = false
+
+## True for the rules that turn particular cars into ghosts.
+func protects() -> bool:
+	return rule == Rule.SMART or rule == Rule.PILEUP
 
 ## A car closing far too fast, too late to stop and not trying to, passes through instead.
 ## Only that car turns ghost: the one it was about to hit stays solid for everybody else.

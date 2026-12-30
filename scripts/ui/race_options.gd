@@ -21,7 +21,7 @@ static func build(v: VBoxContainer, setter: Callable, editable: bool) -> void:
 	var damage := UiKit.option([Loc.t("off"), Loc.t("damage_visual"), Loc.t("damage_standard"), Loc.t("damage_realistic")], int(config.get("damage", 2)), func(i: int) -> void: setter.call("damage", i))
 	for control in [track, laps, sky, difficulty, damage]:
 		control.disabled = not editable
-	var ghost := UiKit.option([Loc.t("ghost_smart"), Loc.t("ghost_pileup"), Loc.t("ghost_off")], int(config.get("ghost_rule", 0)), func(i: int) -> void: setter.call("ghost_rule", i))
+	var ghost := UiKit.option([Loc.t("ghost_smart"), Loc.t("ghost_pileup"), Loc.t("ghost_off"), Loc.t("ghost_full")], int(config.get("ghost_rule", 0)), func(i: int) -> void: setter.call("ghost_rule", i))
 	for control in [equal, fill, ghost]:
 		control.disabled = not editable
 	v.add_child(UiKit.row(Loc.t("track"), track, 230))

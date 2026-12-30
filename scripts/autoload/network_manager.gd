@@ -276,11 +276,28 @@ func _return() -> void:
 	in_race = false
 	GameState.goto("lobby")
 
+## This machine's IPv4 addresses, the one friends are most likely to reach first: Radmin VPN
+## (26.x), then the home network, then whatever else there is.
+static func rank_addresses(all: PackedStringArray) -> Array:
+	var radmin: Array = []
+	var home: Array = []
+	var other: Array = []
+	for ip in all:
+		if ip.count(".") != 3 or ip.begins_with("127.") or ip.begins_with("169.254."):
+			continue
+		var second := int(ip.get_slice(".", 1))
+		if ip.begins_with("26."):
+			radmin.append(ip)
+		elif ip.begins_with("192.168.") or ip.begins_with("10.") or (ip.begins_with("172.") and second >= 16 and second <= 31):
+			home.append(ip)
+		else:
+			other.append(ip)
+	var out: Array = radmin + home + other
+	return out if not out.is_empty() else ["127.0.0.1"]
+
+## The same, ready to hand to a friend.
+func local_addresses() -> Array:
+	return rank_addresses(IP.get_local_addresses()).map(func(ip: String) -> String: return "%s:%d" % [ip, port])
+
 func local_address() -> String:
-	var fallback := "127.0.0.1"
-	for ip in IP.get_local_addresses():
-		if ip.begins_with("192.168.") or ip.begins_with("10."):
-			return "%s:%d" % [ip, port]
-		if ip.begins_with("26.") or (ip.begins_with("172.") and not ip.begins_with("172.0.")):
-			fallback = ip
-	return "%s:%d" % [fallback, port]
+	return local_addresses()[0]

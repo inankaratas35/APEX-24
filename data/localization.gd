@@ -164,6 +164,7 @@ const S := {
 	"ghost_smart": ["Akıllı / Anti-Troll (Önerilen)", "Smart / Anti-Troll (Recommended)"],
 	"ghost_pileup": ["Sadece Çoklu Kaza (3+ Araç)", "Pile-ups Only (3+ Cars)"],
 	"ghost_off": ["Kapalı (Tam Temas)", "Off (Full Contact)"],
+	"ghost_full": ["Tam Hayalet (Temas Yok)", "Full Ghost (No Contact)"],
 	"troll_shield": ["TROLL KORUMASI: HAYALET MODU", "ANTI-TROLL: GHOST MODE"],
 	"steer_sensitivity": ["Direksiyon Hassasiyeti", "Steering Sensitivity"],
 	"racing_line": ["Yarış Çizgisi (gaz / fren blokları)", "Racing Line (throttle / brake blocks)"],

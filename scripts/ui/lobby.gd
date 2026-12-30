@@ -121,10 +121,14 @@ func _build_room() -> void:
 	right.add_child(rv)
 	RaceOptions.build(rv, Net.set_config, is_host)
 	if is_host:
-		rv.add_child(UiKit.label(Net.local_address(), 18, UiKit.DIM))
-		rv.add_child(UiKit.button(Loc.t("copy_address"), func() -> void:
-			DisplayServer.clipboard_set(Net.local_address())
-			_status.text = Loc.t("copied"), 420))
+		# Every address this machine has, the Radmin VPN one on top; each copies itself.
+		for address: String in Net.local_addresses().slice(0, 4):
+			var label := Loc.t("copy_address") + "  " + address + ("  (Radmin VPN)" if address.begins_with("26.") else "")
+			var copy := UiKit.button(label, func() -> void:
+				DisplayServer.clipboard_set(address)
+				_status.text = Loc.t("copied") + " " + address, 420)
+			copy.add_theme_font_size_override("font_size", 15)
+			rv.add_child(copy)
 		rv.add_child(UiKit.button(Loc.t("start"), func() -> void:
 			if not Net.start_race():
 				_status.text = Loc.t("not_all_ready"), 420, true))

@@ -83,9 +83,10 @@ size, and whether it shakes on a hard knock.
   the car stops in your team box, gets new tyres and repairs, and drives out.
 - **Box crew:** Şef Düdük, a little purple van with a screen for a face, waves you in while Cıvata, a
   one-eyed robot on tracks, changes all four wheels.
-- **Ghost mode** (three rules, chosen in race setup): **Smart** (default) ghosts the cars in a pile-up and a
+- **Ghost mode** (four rules, chosen in race setup): **Smart** (default) ghosts the cars in a pile-up and a
   car about to ram another without braking; the car being rammed stays solid. **Pile-ups only** and **Off**
-  are the other two. Nobody is ghosted off the start.
+  are two more. Nobody is ghosted off the start. **Full ghost** turns contact off altogether: cars pass through
+  each other on track and in the pits (walls stay solid), and nearby cars turn translucent.
 - **Car customiser** (Garage): team paint or your own design with six patterns, four finishes, colours,
   number, three-letter tag, helmet and an aero setup (balanced / high downforce / low drag). Saved to
   `user://custom_car.cfg` and seen by everyone online.
@@ -99,7 +100,7 @@ FSR, MSAA, V-Sync and FPS cap in **Settings > Graphics**.
 
 The host creates a room (UDP port 24240 by default) and shares a `host:port` string.
 
-- **Same network:** use the address shown in the lobby.
+- **Same network:** copy the address in the lobby (every address is listed, the Radmin VPN one first).
 - **Internet:** make a free UDP tunnel with [playit.gg](https://playit.gg) to local port 24240 and share
   the address playit shows, or put everyone on one Radmin VPN network and use the host's VPN IP.
 

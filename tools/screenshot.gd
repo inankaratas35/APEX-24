@@ -2,7 +2,8 @@ extends Node
 ## Renders game screens to PNG files for visual QA.
 ##   godot --path . res://tools/screenshot.tscn -- <out_dir> <shot> [track] [weather] [preset]
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
-##       corner | pitentry | crew | debris | custom | troll | hud | light | follow
+##       corner | pitentry | crew | debris | custom | troll | hud | light | follow |
+##       assist (full ghost car ahead, back-to-track ring, race menu) | room (host lobby)
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
@@ -149,9 +150,11 @@ func _run(track: int, weather: String) -> void:
 		await _capture("settings")
 		get_tree().quit()
 		return
-	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "results": "results"}.get(shot, "race")]
+	if shot == "room":
+		Net.host(24299)
+	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "room": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow"]
+	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -391,6 +394,26 @@ func _staged(race: Node, tag: String) -> void:
 			race.rig.camera.look_at(t.point_at(t.pit_s(u + 10.0), t.pit_lateral(2.0)))
 			await _frames(5)
 			await _capture(tag + "_" + view[0])
+	elif shot == "assist":
+		_clear_road(race)
+		race.ghosts.rule = SmartGhostDirector.Rule.FULL
+		_drive_to(race, 300.0, 0.0)
+		car.place(t.point_at(300.0, t.half_width + 3.0), t.yaw_at(300.0))
+		car.stop()
+		var near: FormulaCarController = race.cars[(race.local_index + 1) % race.cars.size()]
+		near.place(t.point_at(306.0, t.half_width + 2.0), t.yaw_at(306.0))
+		near.stop()
+		race.set_physics_process(false)
+		race.driver_input.using_pad = true
+		race.hud.race_menu(0, 0)
+		Input.action_press("reset_car")
+		for i in 55:
+			race._update_reset_button(1.0 / 60.0)
+		for i in 30:
+			race._process(1.0 / 60.0)
+		await _frames(6)
+		await _capture(tag)
+		Input.action_release("reset_car")
 	elif shot == "crew":
 		_clear_road(race)
 		var at: Transform3D = race.box_transform(car)

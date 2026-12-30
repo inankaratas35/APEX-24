@@ -33,6 +33,7 @@ const PARTS := {
 signal struck(car: FormulaCarController, slot: int, closing: float)
 signal removed(slot: int)
 
+var harmless := false           # full ghost: pieces lie about but no car is struck
 var track: TrackGenerator
 var authority := true
 var slots: Array[Dictionary] = []     # {body, shape, skin, active, age, zone, owner, big, half}
@@ -245,6 +246,8 @@ func step(dt: float, cars: Array) -> void:
 			_collide_cars(i, cars)
 
 func _collide_cars(i: int, cars: Array) -> void:
+	if harmless:
+		return
 	var slot := slots[i]
 	var body: RigidBody3D = slot["body"]
 	var at := body.global_position

@@ -31,6 +31,7 @@ var guide: RacingLineRenderer
 var pit: PitSystem
 var ghosts: SmartGhostDirector
 var contacts := ContactSolver.new()
+var touches := 0                 # car to car contacts so far, for tests and statistics
 var damage_mode: int = DamageModel.Mode.STANDARD
 var hud: CanvasLayer
 var pause_menu: CanvasLayer
@@ -115,7 +116,7 @@ func _ready() -> void:
 		_pit_seen.append(PitSystem.State.NONE)
 		cars.append(car)
 		peers.append(int(entry["peer"]))
-		ais.append(AIDriverController.new(car, config["difficulty"]) if authority and int(entry["peer"]) == 0 else null)
+		ais.append(_new_ai(car) if authority and int(entry["peer"]) == 0 else null)
 		_buffers.append(SnapshotBuffer.new())
 		if int(entry["peer"]) == Net.my_id():
 			local_index = i
@@ -130,6 +131,7 @@ func _ready() -> void:
 	track_debris = TrackDebrisManager.new()
 	add_child(track_debris)
 	track_debris.setup(track, authority)
+	track_debris.harmless = no_contact()
 	track_debris.struck.connect(_on_debris_hit)
 	track_debris.removed.connect(func(slot: int) -> void:
 		if authority and Net.is_active():
@@ -186,6 +188,7 @@ func _on_car_contact(hit: Dictionary) -> void:
 	var a: FormulaCarController = hit["a"]
 	var b: FormulaCarController = hit["b"]
 	var approach: float = hit["approach"]
+	touches += 1
 	if approach > 8.0:
 		a.hit_timer = 1.5
 		b.hit_timer = 1.5
@@ -278,6 +281,11 @@ func _impact_effects(car: FormulaCarController, closing: float) -> void:
 		driver_input.bump(closing)
 	if debris != null:
 		debris.spark(car.position + car.forward() * 2.0 + Vector3.UP * 0.2, car.yaw)
+
+func _new_ai(car: FormulaCarController) -> AIDriverController:
+	var ai := AIDriverController.new(car, GameState.config["difficulty"])
+	ai.no_contact = no_contact()
+	return ai
 
 func local_car() -> FormulaCarController:
 	return cars[local_index]
@@ -433,7 +441,7 @@ func sim_step(delta: float) -> void:
 	var me := local_car()
 	if autopilot:
 		if ais[local_index] == null:
-			ais[local_index] = AIDriverController.new(me, GameState.config["difficulty"])
+			ais[local_index] = _new_ai(me)
 		ais[local_index].update(cars, delta, racing)
 	else:
 		_update_reset_button(delta)
@@ -589,6 +597,10 @@ func _update_draft() -> void:
 					best = maxf(best, 1.0 - gap / 38.0)
 		car.draft = best
 
+## The room's "full ghost" setting: cars pass through each other, walls stay solid.
+func no_contact() -> bool:
+	return ghosts.rule == SmartGhostDirector.Rule.FULL
+
 ## The host moves both cars, a client only moves its own.
 func _collide(active: Array, both: bool) -> void:
 	for hit: Dictionary in contacts.collide(cars, active, both, _solid_pair):
@@ -596,6 +608,8 @@ func _collide(active: Array, both: bool) -> void:
 
 ## Ghosts, merging cars and cars in the pit lane pass through each other.
 func _solid_pair(a: FormulaCarController, b: FormulaCarController) -> bool:
+	if no_contact():
+		return false
 	return not (a.ghost or b.ghost or a.merging or b.merging or a.pit_state != PitSystem.State.NONE or b.pit_state != PitSystem.State.NONE)
 
 func _send_snapshots() -> void:
@@ -742,7 +756,7 @@ func _on_race_event(event: Dictionary) -> void:
 			var i := peers.find(int(event["peer"]))
 			if authority and i >= 0:
 				peers[i] = 0
-				ais[i] = AIDriverController.new(cars[i], GameState.config["difficulty"])
+				ais[i] = _new_ai(cars[i])
 
 func _show_lights(n: int) -> void:
 	for i in track.start_lamps.size():
@@ -821,6 +835,10 @@ func _process(delta: float) -> void:
 		if car.visual != null:
 			car.visual.rain_lights = env.wetness > 0.2
 		car.update_visuals(delta, raining or car.brake > 0.2 or car.ers < 0.05, near)
+		if car.visual != null and i != local_index and no_contact():
+			# Nearby cars thin out smoothly so the road ahead can be read through them.
+			var close_by := 1.0 - smoothstep(4.0, 14.0, car.position.distance_to(me.position))
+			car.visual.set_see_through(0.65 * close_by)
 		_present_pit(i, car)
 	_pulse_pit_box()
 	var trolled := me.troll_timer > 0.0

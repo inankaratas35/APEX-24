@@ -25,6 +25,7 @@ var _paint: ShaderMaterial
 var _tyres: Array[MeshInstance3D] = []
 var _compound := -1
 var _ghost := false
+var _see_through := 0.0
 
 static var _ghost_overlay: ShaderMaterial
 var _far: MeshInstance3D
@@ -521,6 +522,7 @@ func set_ghost(on: bool) -> void:
 	if on == _ghost:
 		return
 	_ghost = on
+	_apply_see_through()
 	if _ghost_overlay == null:
 		_ghost_overlay = ShaderMaterial.new()
 		_ghost_overlay.shader = load("res://shaders/ghost.gdshader")
@@ -528,8 +530,22 @@ func set_ghost(on: bool) -> void:
 		var mesh := node as MeshInstance3D
 		if mesh == null or mesh == _blob:   # the contact shadow is a flat quad: tinting it paints a slab
 			continue
-		mesh.transparency = 0.65 if on else 0.0
 		mesh.material_overlay = _ghost_overlay if on else null
+
+## Plain translucency, no hologram: 0 solid .. 1 gone.
+func set_see_through(amount: float) -> void:
+	var stepped := snappedf(amount, 0.02)
+	if stepped == _see_through:
+		return
+	_see_through = stepped
+	_apply_see_through()
+
+func _apply_see_through() -> void:
+	var amount := maxf(0.65 if _ghost else 0.0, _see_through)
+	for node in _geometry():
+		var mesh := node as MeshInstance3D
+		if mesh != null and mesh != _blob:
+			mesh.transparency = amount
 
 ## One corner shows its new tyre while the crew is still at work on the others.
 func preview_compound(wheel: int, compound: int) -> void:

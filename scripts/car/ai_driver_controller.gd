@@ -6,6 +6,7 @@ const PACE := [0.86, 0.93, 1.0]
 
 var car: FormulaCarController
 var pace := 0.93
+var no_contact := false          # full ghost: nothing to brake for, only room to spread into
 var _offset := 0.0
 var _stuck := 0.0
 var hazards: Array = []          # debris lying about: {id, s, lateral}
@@ -148,7 +149,7 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		# Never arrive faster than the car directly ahead can be slowed to.
 		# A stranded ghost can be driven straight through.
 		var trouble := _in_trouble(other)
-		if gap > 0.0 and gap < (100.0 if trouble else 36.0) and absf(side) < (3.5 if trouble else 2.1) and not (other.ghost and other.speed() < 12.0):
+		if not no_contact and gap > 0.0 and gap < (100.0 if trouble else 36.0) and absf(side) < (3.5 if trouble else 2.1) and not (other.ghost and other.speed() < 12.0):
 			# A ghost opens up the gap it needs to turn solid again.
 			# Leave more in hand the faster the two are going.
 			var keep := 8.2 if car.ghost else (10.0 if trouble else 6.8 + v * 0.03)
@@ -159,6 +160,9 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 
 	_offset = move_toward(_offset, _desired, dt * 4.5)
 	var target_d := clampf(_leave_room(line_d + _offset), -limit, limit)
+	if no_contact:
+		# Each keeps a line of its own, so the field does not drive as one car.
+		target_d = clampf(target_d + (fposmod(car.driver_index * 0.618034, 1.0) - 0.5) * 2.6, -limit, limit)
 	var pit_distance := -1.0
 	if car.pit_request:
 		var before := fposmod(track.pit_start - car.s, track.length)

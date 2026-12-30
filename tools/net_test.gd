@@ -7,6 +7,7 @@ extends Node
 
 const PORT := 24311
 
+var _touches := 0
 var role := "host"
 var expected_clients := 2
 var _time := 0.0
@@ -37,7 +38,7 @@ func _setup() -> void:
 			_finish(false, "network failure: " + key))
 	if role == "host":
 		GameState.local_driver = 0
-		GameState.config = {"track": 3, "laps": 2, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true, "damage": 2, "ghost_rule": 0}
+		GameState.config = {"track": 3, "laps": 2, "weather": "rain", "equal": true, "difficulty": 2, "ai_fill": true, "damage": 2, "ghost_rule": SmartGhostDirector.Rule.FULL if "full" in OS.get_cmdline_user_args() else 0}
 		if not Net.host(PORT):
 			_finish(false, "could not host")
 	else:
@@ -120,6 +121,7 @@ func _picks(race: Node) -> Array:
 	return [ai[2], ai[5], ai[8], ai[11]]
 
 func _observe(race: Node) -> void:
+	_touches = maxi(_touches, race.touches)
 	# A client must never decide on its own that a car has finished.
 	for i in race.cars.size():
 		if race.director.info[i]["finished"] and not _finish_events.has(i) and _early_finish == "":
@@ -159,7 +161,13 @@ func _check_results() -> void:
 		unique[r["driver"]] = true
 	var ok := results.size() == 24 and unique.size() == 24 and finished >= 22
 	if role != "host":
-		var missing := ["damage", "tyre", "pit", "ghost", "own_damage", "own_repair", "design"].filter(func(k: String) -> bool: return not _seen.has(k))
+		var wanted := ["damage", "tyre", "pit", "ghost", "own_damage", "own_repair", "design"]
+		if int(GameState.config.get("ghost_rule", 0)) == SmartGhostDirector.Rule.FULL:
+			# No pile-up zones in a full ghost room, and nothing to touch on any machine.
+			wanted.erase("ghost")
+			print("NET TEST client full ghost, touches=%d" % _touches)
+			ok = ok and _touches == 0
+		var missing := wanted.filter(func(k: String) -> bool: return not _seen.has(k))
 		ok = ok and _snapshots > 300 and missing.is_empty() and _early_finish == ""
 		if _early_finish != "":
 			print("NET TEST client early finish: ", _early_finish)
