@@ -43,6 +43,14 @@ static func ensure_buses() -> void:
 			filter.cutoff_hz = OPEN_CUTOFF
 			filter.db = AudioEffectFilter.FILTER_12DB
 			AudioServer.add_bus_effect(index, filter)
+			var reverb := AudioEffectReverb.new()
+			reverb.room_size = 0.75
+			reverb.damping = 0.35
+			reverb.predelay_msec = 45.0
+			reverb.dry = 1.0
+			reverb.wet = 0.0
+			AudioServer.add_bus_effect(index, reverb)
+			AudioServer.set_bus_effect_enabled(index, AudioServer.get_bus_effect_count(index) - 1, false)
 	if AudioServer.get_bus_effect_count(0) == 0:
 		var compressor := AudioEffectCompressor.new()
 		compressor.threshold = -12.0
@@ -66,8 +74,28 @@ static func apply_mix(master: float, engine: float, effects: float, weather: flo
 static func set_cockpit(inside: bool) -> void:
 	cutoff_target = COCKPIT_CUTOFF if inside else OPEN_CUTOFF
 
+static var echo_target := 0.0
+static var _echo := 0.0
+
+## Under a roof the engine and tyres ring back off the walls.
+static func set_tunnel(inside: bool) -> void:
+	echo_target = 1.0 if inside else 0.0
+
+static func _glide_echo(dt: float) -> void:
+	_echo = move_toward(_echo, echo_target, dt * 4.0)
+	for bus_name in ["Engine", "Effects"]:
+		var index := AudioServer.get_bus_index(bus_name)
+		if index < 0:
+			continue
+		for k in AudioServer.get_bus_effect_count(index):
+			var reverb := AudioServer.get_bus_effect(index, k) as AudioEffectReverb
+			if reverb != null:
+				reverb.wet = 0.42 * _echo
+				AudioServer.set_bus_effect_enabled(index, k, _echo > 0.01)
+
 ## Glides the bus filters towards the camera's setting; a jump would click.
 static func glide_filters(dt: float) -> void:
+	_glide_echo(dt)
 	for bus_name in ["Engine", "Effects"]:
 		var index := AudioServer.get_bus_index(bus_name)
 		if index >= 0 and AudioServer.get_bus_effect_count(index) > 0:

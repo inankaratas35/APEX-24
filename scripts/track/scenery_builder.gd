@@ -19,6 +19,8 @@ var _lamps: Array[OmniLight3D] = []
 var forest := Forest.new()
 var trackside := Trackside.new()
 var crowd := Crowd.new()
+var riviera: Riviera                              # Monte Azur's own surroundings
+var fence_points := PackedVector3Array()
 var _ground_noise := FastNoiseLite.new()
 
 func build(track: TrackGenerator) -> void:
@@ -26,6 +28,11 @@ func build(track: TrackGenerator) -> void:
 	_rng.seed = hash(String(t.data["id"]))
 	_ground_noise.seed = _rng.seed
 	_ground_noise.frequency = 0.004
+	if String(t.data["id"]) == "monte_azur":
+		riviera = Riviera.new()
+		riviera.t = t
+		riviera._noise.seed = 7
+		riviera._noise.frequency = 0.004
 	_build_terrain()
 	# Stands and trackside first: the trees keep off them.
 	add_child(trackside)
@@ -36,8 +43,13 @@ func build(track: TrackGenerator) -> void:
 	_build_vegetation()
 	_build_fences_and_poles()
 	_build_landmarks()
-	add_child(verge)
-	_build_verge()
+	if riviera != null:
+		add_child(riviera)
+		riviera.build(t, ground_height, crowd)
+	else:
+		# A street circuit has no grass along its walls.
+		add_child(verge)
+		_build_verge()
 	Settings.graphics_changed.connect(apply_graphics)
 	apply_graphics()
 
@@ -49,6 +61,8 @@ func apply_graphics() -> void:
 		mmi.multimesh.visible_instance_count = int(mmi.multimesh.instance_count * fraction)
 		var shadows := quality >= 4 or (quality >= 3 and _roadside.has(mmi))
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if riviera != null:
+		riviera.apply(reach)
 	for entry in _ranged:
 		(entry[0] as MultiMeshInstance3D).visibility_range_end = float(entry[1]) * reach
 	for lamp in _lamps:
@@ -92,6 +106,17 @@ func ground_height(x: float, z: float) -> float:
 	# The bay bridge section has open water below it.
 	if city and t.data.has("bridge") and _over_bay(p):
 		return -6.0
+	if riviera != null:
+		if lowest < INF and not (Riviera.in_water(x, z) and closest > t.half_width + 8.0):
+			return lowest - 0.35
+		var near_base := 0.0
+		var nearest := INF
+		for i in range(0, t.count, 12):
+			var d := Vector2(x - t.pos[i].x, z - t.pos[i].z).length_squared()
+			if d < nearest:
+				nearest = d
+				near_base = t.pos[i].y
+		return riviera.height(x, z, near_base, sqrt(nearest))
 	if lowest < INF:
 		# Elevated city highway stands on pillars instead of an embankment.
 		if city and lowest > 4.0:
@@ -130,7 +155,7 @@ func _ground_color() -> Color:
 
 func _build_terrain() -> void:
 	var cell := 9.0
-	var area := t.bounds.grow(260.0)
+	var area := t.bounds.grow(260.0 if riviera == null else 620.0)
 	var nx := int(area.size.x / cell) + 1
 	var nz := int(area.size.z / cell) + 1
 	var verts := PackedVector3Array()
@@ -139,15 +164,11 @@ func _build_terrain() -> void:
 	var indices := PackedInt32Array()
 	var heights := PackedFloat32Array()
 	heights.resize((nx + 1) * (nz + 1))
-	var coast: bool = t.data["biome"] == "coast"
-	var harbour_z := t.bounds.position.z - 40.0
 	for z in nz + 1:
 		for x in nx + 1:
 			var px := area.position.x + x * cell
 			var pz := area.position.z + z * cell
 			var h := ground_height(px, pz)
-			if coast and pz < harbour_z:
-				h = -5.0
 			heights[z * (nx + 1) + x] = h
 	var base := _ground_color()
 	for z in nz + 1:
@@ -160,6 +181,10 @@ func _build_terrain() -> void:
 			var c := base * (0.85 + 0.3 * _rng.randf())
 			if t.data["biome"] == "alpine" and h > 68.0:
 				c = Color(0.82, 0.86, 0.92)
+			if riviera != null:
+				var at := verts[verts.size() - 1]
+				var steep := clampf((1.0 - normals[normals.size() - 1].y) * 3.0, 0.0, 1.0)
+				c = riviera.colour(at.x, at.z, h, steep) * (0.9 + 0.2 * _rng.randf())
 			colors.append(Color(c.r, c.g, c.b, 1.0))
 	for z in nz:
 		for x in nx:
@@ -304,7 +329,7 @@ func _scatter(mesh: Mesh, transforms: Array, colors: Array, range_end: float, sh
 # Which plants grow in each biome: [kind, share, clearance beyond the wall].
 const MIXES := {
 	"pine": [["pine", 0.9, 6.0], ["shrub", 0.1, 2.0]],
-	"coast": [["cypress", 0.35, 8.0], ["shrub", 0.55, 3.0], ["palm", 0.1, 5.0]],
+	"coast": [],                                  # no woods: riviera.gd plants palms and pots
 	"desert": [["shrub", 0.7, 6.0], ["rock", 0.25, 6.0], ["palm", 0.05, 8.0]],
 	"sakura": [["sakura", 0.6, 6.0], ["broadleaf", 0.25, 6.0], ["shrub", 0.15, 2.0]],
 	"alpine": [["snowpine", 0.65, 6.0], ["pine", 0.2, 6.0], ["rock", 0.15, 5.0]],
@@ -466,9 +491,12 @@ func _build_fences_and_poles() -> void:
 	while s < t.length:
 		var i := t.index_at(s)
 		for side in [-1.0, 1.0]:
+			if t.in_tunnel(s):
+				continue
 			var w := t.wall_at(s, side)
 			var at := t.point_at(s, side * (w + 0.1))
 			at.y = t.pos[i].y + side * clampf(w, 0.0, t.half_width + 2.0) * tan(t.bank[i])
+			fence_points.append(at)
 			fences.append(Transform3D(Basis(Vector3.UP, t.yaw_at(s)), at))
 		s += 6.0
 	_scatter(fence, fences, [], 260.0, false, false)
@@ -516,22 +544,6 @@ func _build_fences_and_poles() -> void:
 
 func _build_landmarks() -> void:
 	match String(t.data["biome"]):
-		"coast":
-			var water := ShaderMaterial.new()
-			water.shader = WATER
-			water.set_shader_parameter("ripple_normal", TextureFactory.normal_map("ripple"))
-			var plane := PlaneMesh.new()
-			plane.size = Vector2(t.bounds.size.x + 900.0, 600.0)
-			plane.material = water
-			var mi := MeshInstance3D.new()
-			mi.mesh = plane
-			mi.position = Vector3(t.bounds.get_center().x, -1.6, t.bounds.position.z - 340.0)
-			add_child(mi)
-			_buildings(260, Vector2(8, 16), Vector2(7, 20), [Color(0.86, 0.70, 0.52), Color(0.90, 0.84, 0.72), Color(0.78, 0.50, 0.38)], 0.0)
-			for i in 14:
-				var at := Vector3(t.bounds.position.x + i * t.bounds.size.x / 13.0, -1.0, t.bounds.position.z - 70.0 - _rng.randf() * 60.0)
-				RoadBuilderBox.add(self, at, Vector3(4.0, 1.4, 13.0), RoadBuilder.flat_material(Color(0.93, 0.94, 0.96), 0.3))
-				RoadBuilderBox.add(self, at + Vector3(0, 1.3, 1.0), Vector3(2.8, 1.2, 5.0), RoadBuilder.flat_material(Color(0.2, 0.3, 0.4), 0.1, 0.5))
 		"city":
 			_buildings(620, Vector2(10, 22), Vector2(14, 70), [Color(0.05, 0.06, 0.09), Color(0.08, 0.07, 0.11)], 3.5)
 			var water := ShaderMaterial.new()
@@ -573,7 +585,7 @@ func _buildings(count_wanted: int, footprint: Vector2, heights: Vector2, palette
 		var w := _rng.randf_range(footprint.x, footprint.y)
 		var h := _rng.randf_range(heights.x, heights.y)
 		var need := t.half_width + 6.0 + w
-		if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 9.0 + w) or (neon == 0.0 and z < t.bounds.position.z - 30.0):
+		if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 9.0 + w):
 			continue
 		var gy := ground_height(x, z)
 		walls.append(Transform3D(Basis().scaled(Vector3(w, h, w)), Vector3(x, gy + h * 0.5, z)))
@@ -588,39 +600,65 @@ func _buildings(count_wanted: int, footprint: Vector2, heights: Vector2, palette
 	_scatter(box, walls, colors, 0.0, false, false)
 	_scatter(band, bands, band_colors, 650.0, false, false)
 
+## Tiled walls, a dark roof and two rows of lamps.  The light is painted on, so the
+## inside reads the same whatever the sun is doing; on a coast the sea side has arches.
 func _build_tunnel() -> void:
 	if t.tunnel_range.is_empty():
 		return
 	var st := MeshUtil.begin()
-	var light_mat := RoadBuilder.flat_material(Color(1.0, 0.85, 0.5), 0.5, 0.0, 4.0)
-	var s: float = t.tunnel_range[0]
+	var lamp_mat := RoadBuilder.flat_material(Color(1.0, 0.86, 0.55), 0.5, 0.0, 5.0)
+	var open_side := Riviera.seaward(t) if t.data["biome"] == "coast" else 0.0
+	var from: float = t.tunnel_range[0]
+	var to: float = t.tunnel_range[1]
+	var lower := Color(0.16, 0.19, 0.26)
+	var stripe := Color(0.62, 0.10, 0.08)
+	var tile := Color(0.56, 0.49, 0.38)
+	var roof := Color(0.13, 0.12, 0.11)
+	var s := from
 	var n := 0
-	while s < t.tunnel_range[1]:
+	while s < to:
+		var end := minf(s + 4.0, to)
 		var i := t.index_at(s)
-		var j := t.index_at(s + 4.0)
-		var w := maxf(t.wall_left[i], t.wall_right[i]) + 0.6
-		var profile := [Vector2(-w, 0), Vector2(-w, 4.6), Vector2(-w * 0.6, 6.4), Vector2(w * 0.6, 6.4), Vector2(w, 4.6), Vector2(w, 0)]
-		for k in profile.size() - 1:
-			var a: Vector3 = t.pos[i] + t.right[i] * profile[k].x + Vector3.UP * profile[k].y
-			var b: Vector3 = t.pos[i] + t.right[i] * profile[k + 1].x + Vector3.UP * profile[k + 1].y
-			var c: Vector3 = t.pos[j] + t.right[j] * profile[k + 1].x + Vector3.UP * profile[k + 1].y
-			var d: Vector3 = t.pos[j] + t.right[j] * profile[k].x + Vector3.UP * profile[k].y
-			MeshUtil.flat_quad(st, [a, b, c, d], t.pos[i] + Vector3.UP * 2.0 - a, Color(0.35, 0.32, 0.30))
-		if n % 3 == 0:
-			RoadBuilderBox.add(self, t.pos[i] + Vector3.UP * 6.3, Vector3(0.5, 0.1, 0.5), light_mat)
+		var j := t.index_at(end)
+		var wi := maxf(t.wall_left[i], t.wall_right[i]) + 0.6
+		var wj := maxf(t.wall_left[j], t.wall_right[j]) + 0.6
+		# Brightest under each pair of lamps.
+		var glow := 1.0 if n % 3 == 0 else 0.72
+		var arches := open_side != 0.0 and s > lerpf(from, to, 0.45) and s < to - 16.0 and n % 3 != 0
+		for side: float in [-1.0, 1.0]:
+			var bands := [[0.0, 1.1, lower], [1.1, 1.35, stripe], [1.35, 3.9, tile], [3.9, 4.6, tile * 0.7]]
+			for band: Array in bands:
+				if arches and side == open_side and band[0] == 1.35:
+					continue
+				var c: Color = band[2] * (glow if n % 2 == 0 else glow * 0.93)
+				c.a = 1.0
+				MeshUtil.flat_quad(st, [_tunnel_point(i, side * wi, band[0]), _tunnel_point(i, side * wi, band[1]), _tunnel_point(j, side * wj, band[1]), _tunnel_point(j, side * wj, band[0])], -t.right[i] * side, c)
+			var shoulder := tile * 0.55 * glow
+			shoulder.a = 1.0
+			MeshUtil.flat_quad(st, [_tunnel_point(i, side * wi, 4.6), _tunnel_point(i, side * wi * 0.62, 6.3), _tunnel_point(j, side * wj * 0.62, 6.3), _tunnel_point(j, side * wj, 4.6)], Vector3.DOWN, shoulder)
+			var lamp := RoadBuilderBox.add(self, _tunnel_point(i, side * wi * 0.66, 6.02), Vector3(0.45, 0.12, 2.2), lamp_mat)
+			lamp.rotation.y = t.yaw_at(s)
+		MeshUtil.flat_quad(st, [_tunnel_point(i, -wi * 0.62, 6.3), _tunnel_point(i, wi * 0.62, 6.3), _tunnel_point(j, wj * 0.62, 6.3), _tunnel_point(j, -wj * 0.62, 6.3)], Vector3.DOWN, roof * glow)
+		if n % 6 == 0:
 			var omni := OmniLight3D.new()
-			omni.position = t.pos[i] + Vector3.UP * 5.4
-			omni.omni_range = 18.0
-			omni.light_energy = 2.0
-			omni.light_color = Color(1.0, 0.82, 0.55)
+			omni.position = _tunnel_point(i, 0.0, 5.0)
+			omni.omni_range = 20.0
+			omni.light_energy = 1.4
+			omni.light_color = Color(1.0, 0.80, 0.50)
 			add_child(omni)
 		s += 4.0
 		n += 1
-	var mat := _vertex_material(0.9)
+	var mat := _vertex_material(1.0)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_is_srgb = true
 	var mi := MeshInstance3D.new()
 	mi.mesh = MeshUtil.commit(st, mat, false)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	add_child(mi)
+
+func _tunnel_point(i: int, across: float, up: float) -> Vector3:
+	return t.pos[i] + t.right[i] * across + Vector3.UP * up
 
 func _build_bridge_supports() -> void:
 	var concrete := RoadBuilder.flat_material(Color(0.42, 0.43, 0.46), 0.8)

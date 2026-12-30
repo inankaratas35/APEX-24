@@ -72,6 +72,7 @@ func _exit_tree() -> void:
 	for p in find_children("*", "AudioStreamPlayer", true, false):
 		(p as AudioStreamPlayer).stop()
 	AudioBank.set_cockpit(false)
+	AudioBank.set_tunnel(false)
 	AudioBank.glide_filters(10.0)
 	AudioBank.release()
 

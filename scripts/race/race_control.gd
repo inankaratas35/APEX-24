@@ -415,7 +415,7 @@ func _watch_incidents(dt: float) -> void:
 		var turned := absf(car.forward().dot(track.tangent[car.idx])) < 0.5 or car.forward().dot(track.tangent[car.idx]) < -0.5
 		var trouble: bool = not d["finished"] and not _off_the_circuit(car) \
 				and absf(car.lateral) < track.half_width + 4.0 \
-				and (car.speed() < SLOW or car.spinning or car.air or (turned and car.speed() < 30.0))
+				and (_crawling(i) or car.spinning or car.air or (turned and car.speed() < 30.0))
 		# Held up in a queue is not being in trouble.
 		if trouble and neutral() and car.speed() > 3.0 and not car.spinning and not turned:
 			trouble = false
@@ -436,6 +436,21 @@ func _watch_incidents(dt: float) -> void:
 		for piece: Dictionary in debris.hazards():
 			if absf(float(piece["lateral"])) < track.half_width:
 				_debris_on_road += 1
+
+## Slow for where it is.  A hairpin taken at 40 km/h, or a queue into one, is just racing.
+func _crawling(i: int) -> bool:
+	var car: FormulaCarController = cars[i]
+	var speed := car.speed()
+	if speed >= minf(SLOW, track.line_speed[car.idx] * 0.6):
+		return false
+	if speed < 4.0:
+		return true
+	for k in cars.size():
+		var other: FormulaCarController = cars[k]
+		var gap := fposmod(other.s - car.s, track.length)
+		if k != i and gap > 0.0 and gap < 25.0 and other.speed() < SLOW + 6.0 and not other.spinning:
+			return false
+	return true
 
 ## Marshals get a stranded car out of the way: one that can still drive is pushed on to the
 ## verge, from where it may rejoin, a wreck is taken off the circuit.

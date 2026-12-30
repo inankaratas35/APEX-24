@@ -87,12 +87,55 @@ func _penalty_seconds() -> float:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only: String = args[0] if args.size() > 0 else ""
-	for scenario: String in ["yellow", "vsc", "safety_car", "full_ghost", "limits", "off", "track_limits", "collisions", "pit", "finish"]:
+	for scenario: String in ["yellow", "slow_corners", "vsc", "safety_car", "full_ghost", "limits", "off", "track_limits", "collisions", "pit", "finish"]:
 		if only == "" or only == scenario:
 			print("-- ", scenario)
 			call("_" + scenario)
 	print("RACE CONTROL TEST: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+## Monaco's hairpin is taken at walking pace for a racing car: that is not an incident.
+func _slow_corners() -> void:
+	_new_race({}, 1)
+	_sim(20.0)
+	var slowest := 0
+	for k in t.count:
+		slowest = k if t.line_speed[k] < t.line_speed[slowest] else slowest
+	var apex := slowest * t.step
+	var clear_road := func() -> bool: return c.flags[0] == RaceControl.Flag.NONE and c.flags[1] == RaceControl.Flag.NONE and c.flags[2] == RaceControl.Flag.NONE
+	var a := _backmarker()
+	var b := _backmarker(1)
+	for i in race.cars.size():
+		if i != a and i != b:
+			race.ais[i] = null
+			_put(race.cars[i], fposmod(apex + t.length * 0.5 + i * 12.0, t.length), 0.0, 30.0)
+	race.ais[a] = null
+	var lone := func() -> void:
+		for i in race.cars.size():
+			if i != a:
+				_put(race.cars[i], fposmod(apex + t.length * 0.4 + i * 14.0, t.length), 0.0, 30.0)
+		_put(race.cars[a], apex, 0.0, t.line_speed[slowest] * 0.85)
+	_until(clear_road, 12.0, lone)
+	_sim(2.0, lone)
+	_check(clear_road.call(), "a car at hairpin pace raises no flag (%.0f km/h)" % (t.line_speed[slowest] * 0.85 * 3.6))
+	# Two cars nose to tail, crawling towards it in traffic.
+	race.ais[b] = null
+	var queue_at := fposmod(apex - 140.0, t.length)
+	var jam := func() -> void:
+		for i in race.cars.size():
+			if i != a and i != b:
+				_put(race.cars[i], fposmod(apex + t.length * 0.4 + i * 14.0, t.length), 0.0, 30.0)
+		_put(race.cars[a], queue_at + 12.0, 0.0, 13.0)
+		_put(race.cars[b], queue_at, 0.0, 9.0)
+	_sim(2.0, jam)
+	_check(clear_road.call(), "nor does a queue behind it")
+	var crawl := func() -> void:
+		for i in race.cars.size():
+			if i != a:
+				_put(race.cars[i], fposmod(apex + t.length * 0.4 + i * 14.0, t.length), 0.0, 30.0)
+		_put(race.cars[a], queue_at, 0.0, 9.0)
+	_sim(2.0, crawl)
+	_check(not clear_road.call(), "but a car crawling alone on a fast stretch does")
 
 func _yellow() -> void:
 	_new_race()

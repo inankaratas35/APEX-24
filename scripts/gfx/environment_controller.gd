@@ -105,6 +105,13 @@ static func blend(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
 			out[key] = lerpf(a[key], b[key], k)
 	return out
 
+var eye := 1.0            # how far the viewer's eyes have opened up (see Riviera.adapt)
+
+func set_eye(value: float) -> void:
+	if value != eye:
+		eye = value
+		environment.tonemap_exposure = look["exposure"] * eye
+
 func update_weather(race_time: float) -> void:
 	if weather == "dynamic":
 		_apply_look(_look_for(weather, race_time))
@@ -130,7 +137,7 @@ func _apply_look(l: Dictionary) -> void:
 	# Shade is lit by the blue of the sky, so it reads cool against the warm sunlight.
 	environment.ambient_light_color = l["shade"]
 	environment.ambient_light_sky_contribution = l["shade_mix"]
-	environment.tonemap_exposure = l["exposure"]
+	environment.tonemap_exposure = l["exposure"] * eye
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC if float(l["filmic"]) > 0.5 else Environment.TONE_MAPPER_ACES
 	RenderingServer.global_shader_parameter_set("apex_sky", (l["horizon"] as Color).lerp(l["zenith"], 0.35))
 	_apply_ssr()

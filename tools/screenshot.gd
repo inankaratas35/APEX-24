@@ -7,6 +7,7 @@ extends Node
 ## aerial: the whole circuit from straight above, then three slanted views of it.
 ## model: one car in a studio from the angles it is judged by; "track" is the driver.
 ## safety: the Safety Car just ahead, its lamps lit, and a flag board beside the road.
+## tour: the driver's view at ten places round the lap, the road cleared.
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
@@ -217,7 +218,7 @@ func _run(track: int, weather: String) -> void:
 		Net.host(24299)
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "room": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial", "safety"]
+	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial", "safety", "tour"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -561,6 +562,21 @@ func _staged(race: Node, tag: String) -> void:
 		race.rig.camera.look_at(car.position.lerp(slow.position, 0.4) + Vector3.UP * 0.3)
 		await _frames(3)
 		await _capture(tag + "_rammer")
+	elif shot == "tour":
+		_clear_road(race)
+		race.hud.visible = false
+		race.rig.mode = 1
+		var stops := [0.02, 0.09, 0.19, 0.255, 0.385, 0.47, 0.585, 0.64, 0.78, 0.89]
+		if OS.get_environment("TOUR") != "":
+			stops = Array(OS.get_environment("TOUR").split(",")).map(func(v: String) -> float: return float(v))
+		for k in stops.size():
+			var s: float = t.length * stops[k]
+			_drive_to(race, s, 40.0)
+			race.rig.set_target(car)
+			race.rig.update_camera(1.0)
+			await _frames(50)
+			await _capture(tag + "_%02d" % k)
+		print("fps ", Engine.get_frames_per_second(), " primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	elif shot == "safety":
 		_clear_road(race)
 		_drive_to(race, 160.0, 45.0)

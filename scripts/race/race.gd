@@ -191,6 +191,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	AudioBank.set_cockpit(false)
+	AudioBank.set_tunnel(false)
 
 func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> void:
 	if hit > 5.0:
@@ -899,6 +900,8 @@ func _process(delta: float) -> void:
 	_warned_troll = trolled
 	_place_beacon()
 	var sheltered := track.in_tunnel(me.s)
+	env.set_eye(Riviera.adapt(env.eye, sheltered, delta))
+	AudioBank.set_tunnel(sheltered)
 	weather_fx.update_weather(rig.camera, 0.0 if sheltered else env.rain, delta)
 	rain_lights.update(cars, local_index, rig.camera, env.wetness)
 	_update_audio(me, delta, sheltered)
