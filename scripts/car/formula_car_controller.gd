@@ -71,6 +71,7 @@ var ghost := false           # passing through other cars (see SmartGhostDirecto
 var troll_timer := 0.0       # ghosted for charging at another car
 var merging := false         # just out of the pits: no contact until clear of everyone
 var merge_timer := 0.0
+var reset_wanted := false     # waiting for a gap to be put back on the track
 var hit_timer := 0.0         # recently in a collision
 
 # Inputs.

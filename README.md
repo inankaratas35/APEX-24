@@ -33,13 +33,14 @@ Or from a terminal: `godot --path .`
 | ERS boost | Shift | B |
 | Camera (T-cam by default / cockpit / chase; the choice is remembered) | C | X |
 | Look back | X | LB or right stick click |
-| **BOX BOX** (call or cancel a pit stop) | B | Y or D-pad right |
+| **BOX BOX** (call or cancel a pit stop) | B | Y, or the race menu |
 | Pit strategy panel | P | RB |
-| Next tyre compound | Q / E | D-pad left |
-| Toggle damage repair | V | D-pad down |
+| Next tyre compound | Q / E | Race menu |
+| Toggle damage repair | V | Race menu |
+| Race menu (pit request, tyre, repair) | | D-pad: up / down picks a row, left / right changes it |
 | Manual pit limiter | L | Left stick click |
 | Full standings (you and two either side are always shown) | T | Back |
-| Reset to track | R | D-pad up |
+| Back to the track (only when the car is stuck) | hold R for 1.5 s | hold D-pad up for 1.5 s |
 | Pause | Esc | Start |
 
 Menus work entirely from the gamepad (A confirms, B goes back, LB / RB switch settings pages). Stick

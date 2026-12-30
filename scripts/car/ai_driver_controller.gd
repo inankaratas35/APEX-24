@@ -205,4 +205,4 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	_stuck = _stuck + dt if v < 2.0 else 0.0
 	if _stuck > 2.5:
 		_stuck = 0.0
-		car.reset_to_track()
+		car.reset_wanted = true

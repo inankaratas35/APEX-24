@@ -21,6 +21,7 @@ var _timing: HudTiming
 var _sector: HudTiming
 var _map: Minimap
 var _turn: TurnIndicator
+var _ring: ResetRing
 var _lights: HBoxContainer
 var _lamps: Array[Panel] = []
 var _banner := ""
@@ -69,6 +70,8 @@ func setup(race_node: Node) -> void:
 	_turn = TurnIndicator.new()
 	_turn.setup(race)
 	_root.add_child(_turn)
+	_ring = ResetRing.new()
+	_root.add_child(_ring)
 	_map = Minimap.new()
 	_map.setup(race.track, race.cars, race.local_index)
 	_map.accent = accent
@@ -105,6 +108,10 @@ func radio_call(text: String, box: bool) -> void:
 
 func toggle_pit_menu() -> void:
 	_pit.pinned = not _pit.pinned
+
+## D-pad in the race: `rows` walks the menu, `value` changes the chosen row.
+func race_menu(rows: int, value: int) -> void:
+	_pit.navigate(rows, value)
 
 func set_lights(n: int) -> void:
 	_lights.visible = true
@@ -182,6 +189,7 @@ func _place(screen: Vector2) -> void:
 	_speed.home = Vector2((w - _speed.size.x) * 0.5, h - _speed.size.y - 6.0)
 	_pit.home = Vector2(w - _pit.size.x - EDGE, h - _pit.size.y - EDGE)
 	_lights.position = Vector2((w - 346.0) * 0.5, 100)
+	_ring.position = Vector2((w - _ring.size.x) * 0.5, h * 0.52)
 	_alert.home = Vector2((w - _alert.size.x) * 0.5, 172.0 if _lights.visible else 102.0)
 
 ## The most important of the things there are to say.
@@ -221,6 +229,7 @@ func refresh(delta: float) -> void:
 	var message := _message()
 	_alert.refresh(delta, message[1], message[2])
 	_turn.refresh()
+	_ring.show_state(race.reset_ring(), race.reset_waiting())
 	_map.everyone = full
 	_map.queue_redraw()
 

@@ -102,21 +102,17 @@ func _race() -> void:
 	race._process(DT)
 	_check(race.rig.look_back, "LB looks back")
 	_button(JOY_BUTTON_LEFT_SHOULDER, false)
-	for button in [JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT]:
-		_tap(button)
-		var on: bool = car.pit_request
-		_tap(button)
-		_check(on and not car.pit_request, "button %d calls and cancels BOX BOX" % button)
+	_tap(JOY_BUTTON_Y)
+	var called: bool = car.pit_request
+	_tap(JOY_BUTTON_Y)
+	_check(called and not car.pit_request, "Y calls and cancels BOX BOX")
 	_tap(JOY_BUTTON_RIGHT_SHOULDER)
 	race.hud._pit.refresh(DT)
 	_check(race.hud._pit.pinned and race.hud._pit._menu.visible, "RB opens the pit strategy panel")
-	var compound: int = car.next_compound
-	var repair: bool = car.repair_selected
-	_tap(JOY_BUTTON_DPAD_LEFT)
-	_tap(JOY_BUTTON_DPAD_DOWN)
-	_check(car.next_compound != compound and car.repair_selected != repair, "D-pad picks tyre and repair")
 	_tap(JOY_BUTTON_RIGHT_SHOULDER)
 	_check(not race.hud._pit.pinned, "RB closes it again")
+	_race_menu(race, car)
+	_dpad_up_is_safe(race, car)
 
 	Settings.pad_face_drive = true
 	Settings.apply_pad_layout()
@@ -135,7 +131,69 @@ func _race() -> void:
 	_check(_reaches_all(pause._root), "pause menu: every button reachable with the pad")
 	_tap(JOY_BUTTON_B)
 	_check(not pause.visible and not get_tree().paused, "B resumes")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Nothing behind the race may be listening: A is DRS (or the throttle) here.
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_check(get_viewport().gui_get_focus_owner() == null, "D-pad moves no hidden menu after a resume (%s)" % get_viewport().gui_get_focus_owner())
+	_tap(JOY_BUTTON_A)
+	await get_tree().process_frame
+	_check(is_instance_valid(race) and not pause.visible and not get_tree().paused, "A presses nothing hidden")
 	race.free()
+
+## Up and down choose a row, left and right change it, and the first press only opens.
+func _race_menu(race: Node, car: FormulaCarController) -> void:
+	var panel: PitPanel = race.hud._pit
+	car.pit_request = false
+	panel.refresh(6.0)
+	panel.refresh(6.0)
+	_check(not panel._menu.visible, "race menu starts closed")
+	var compound: int = car.next_compound
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+	panel.refresh(DT)
+	_check(panel._menu.visible and not car.pit_request and car.next_compound == compound, "first D-pad press only opens the menu")
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+	panel.refresh(DT)
+	_check(car.pit_request, "row 1: right asks for a stop")
+	_check(race.hud._pit.alerts().any(func(m: Array) -> bool: return str(m[1]).contains(Loc.t("box_banner"))), "the request is shown on screen")
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+	_check(not car.pit_request, "and the same button cancels it")
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+	_check(car.next_compound == posmod(compound + 1, 5), "row 2: right picks the next tyre")
+	_tap(JOY_BUTTON_DPAD_LEFT)
+	_check(car.next_compound == compound, "and left goes back")
+	var repair: bool = car.repair_selected
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_tap(JOY_BUTTON_DPAD_LEFT)
+	_check(car.repair_selected != repair, "row 3: repair on and off")
+	_tap(JOY_BUTTON_DPAD_UP)
+	_tap(JOY_BUTTON_DPAD_UP)
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+	_check(car.pit_request, "up walks back to row 1")
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+
+## The press that used to drop a car in the middle of the road at 300 km/h.
+func _dpad_up_is_safe(race: Node, car: FormulaCarController) -> void:
+	car.place(race.track.point_at(200.0, 3.0), race.track.yaw_at(200.0))
+	car.s = 200.0
+	car.vx = 40.0
+	_tap(JOY_BUTTON_DPAD_UP)
+	race.sim_step(DT)
+	_check(car.speed() > 30.0 and absf(car.lateral) > 2.0, "a tap on D-pad up leaves the car alone")
+	_button(JOY_BUTTON_DPAD_UP, true)
+	for i in 120:
+		car.vx = 40.0
+		race.sim_step(DT)
+	_button(JOY_BUTTON_DPAD_UP, false)
+	_check(car.recover_timer == 0.0 and car.speed() > 30.0, "holding it while driving does nothing either")
+	# A stick click on the straight must not put the limiter on.
+	car.pit_auto_limiter = false
+	_tap(JOY_BUTTON_LEFT_STICK)
+	race.sim_step(DT)
+	_check(car.speed_limit == 0.0, "a stick click out on the track engages no limiter")
+	car.pit_auto_limiter = true
 
 ## Walks focus neighbours from wherever focus is; true when nothing is left out.
 func _reaches_all(root: Node) -> bool:

@@ -9,6 +9,8 @@ var _menu: PanelContainer
 var _rows: Array[Label] = []
 var _show_time := 0.0
 var pinned := false              # strategy panel held open with its own button
+var selected := 0                # the row the D-pad is on
+var _hint: Label
 var _call := ""
 var _call_box := false
 var _call_time := 0.0
@@ -31,8 +33,30 @@ func setup(race_node: Node) -> void:
 		l.custom_minimum_size.x = 272
 		v.add_child(l)
 		_rows.append(l)
+	_hint = UiKit.label(Loc.t("pit_menu_hint"), 12, UiKit.DIM)
+	v.add_child(_hint)
 	add_child(_menu)
-	size = Vector2(300, 100)
+	size = Vector2(300, 118)
+
+## The D-pad.  The first press only opens the menu, so a stray one changes nothing.
+func navigate(rows: int, value: int) -> void:
+	var open: bool = _menu.visible
+	_show_time = 5.0
+	if not open:
+		wanted = true
+		_menu.visible = true
+		return
+	selected = posmod(selected + rows, 3)
+	if value == 0:
+		return
+	var car: FormulaCarController = race.local_car()
+	match selected:
+		0:
+			race.toggle_box()
+		1:
+			race.choose_compound(value)
+		2:
+			car.repair_selected = not car.repair_selected
 
 ## The race engineer on the radio.
 func radio_call(text: String, box: bool) -> void:
@@ -68,10 +92,17 @@ func refresh(delta: float) -> void:
 	_menu.visible = wanted
 	if wanted:
 		var pad: bool = race.driver_input.using_pad
-		_rows[0].text = "[%s]  %s: %s" % ["Y / D-Pad →" if pad else "B", Loc.t("pit_stop"), Loc.t("box_on") if car.pit_request and not car.pit_cancel else Loc.t("box_off")]
-		_rows[1].text = "[%s]  %s: %s" % ["D-Pad ←" if pad else "Q / E", Loc.t("pit_tyre"), Loc.t("tyre_%d" % car.next_compound)]
+		var texts := ["%s: %s" % [Loc.t("pit_stop"), Loc.t("box_on") if car.pit_request and not car.pit_cancel else Loc.t("box_off")],
+			"%s: %s" % [Loc.t("pit_tyre"), Loc.t("tyre_%d" % car.next_compound)],
+			"%s: %s" % [Loc.t("pit_repair_label"), Loc.t("on") if car.repair_selected else Loc.t("off")]]
+		var keys := ["B", "Q / E", "V"]
+		for i in 3:
+			if pad:
+				_rows[i].text = "%s  ◀ %s ▶" % ["▸" if i == selected else "   ", texts[i]]
+			else:
+				_rows[i].text = "[%s]  %s" % [keys[i], texts[i]]
 		_rows[1].add_theme_color_override("font_color", TireSet.COLORS[car.next_compound].lerp(Color.WHITE, 0.25))
-		_rows[2].text = "[%s]  %s: %s" % ["D-Pad ↓" if pad else "V", Loc.t("pit_repair_label"), Loc.t("on") if car.repair_selected else Loc.t("off")]
+		_hint.visible = pad
 	animate(delta)
 
 ## Messages that want the alert slot, as [priority, text, colour].

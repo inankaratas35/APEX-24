@@ -207,13 +207,18 @@ func _setup_input() -> void:
 	_action("camera", [KEY_C], [])
 	_action("look_back", [KEY_X], [])
 	_action("tower", [KEY_T], [JOY_BUTTON_BACK])
-	_action("reset_car", [KEY_R], [JOY_BUTTON_DPAD_UP])
+	_action("reset_car", [KEY_R], [JOY_BUTTON_DPAD_UP])      # held, never a tap
+	# The D-pad is the race menu: up and down pick a row, left and right change it.
+	_action("menu_up", [], [JOY_BUTTON_DPAD_UP])
+	_action("menu_down", [], [JOY_BUTTON_DPAD_DOWN])
+	_action("menu_left", [], [JOY_BUTTON_DPAD_LEFT])
+	_action("menu_right", [], [JOY_BUTTON_DPAD_RIGHT])
 	_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 	_action("pit_request", [KEY_B], [])
 	_action("pit_menu", [KEY_P], [])
-	_action("pit_repair", [KEY_V], [JOY_BUTTON_DPAD_DOWN])
+	_action("pit_repair", [KEY_V], [])
 	_action("pit_prev", [KEY_Q], [])
-	_action("pit_next", [KEY_E], [JOY_BUTTON_DPAD_LEFT])
+	_action("pit_next", [KEY_E], [])
 	_action("pit_limiter", [KEY_L], [JOY_BUTTON_LEFT_STICK])
 
 	# Menus: A confirms, B goes back.
@@ -226,10 +231,10 @@ func pad_layout() -> Dictionary:
 	if pad_face_drive:
 		return {"drs": [JOY_BUTTON_Y], "ers": [JOY_BUTTON_B], "camera": [JOY_BUTTON_RIGHT_SHOULDER],
 			"look_back": [JOY_BUTTON_LEFT_SHOULDER], "pit_menu": [JOY_BUTTON_BACK], "tower": [],
-			"pit_request": [JOY_BUTTON_DPAD_RIGHT], "throttle": [JOY_BUTTON_A], "brake": [JOY_BUTTON_X]}
+			"pit_request": [], "throttle": [JOY_BUTTON_A], "brake": [JOY_BUTTON_X]}
 	return {"drs": [JOY_BUTTON_A], "ers": [JOY_BUTTON_B], "camera": [JOY_BUTTON_X],
 		"look_back": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_STICK], "pit_menu": [JOY_BUTTON_RIGHT_SHOULDER],
-		"tower": [JOY_BUTTON_BACK], "pit_request": [JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT], "throttle": [], "brake": []}
+		"tower": [JOY_BUTTON_BACK], "pit_request": [JOY_BUTTON_Y], "throttle": [], "brake": []}
 
 func apply_pad_layout() -> void:
 	var layout := pad_layout()

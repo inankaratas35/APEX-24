@@ -4,6 +4,9 @@ extends Node3D
 const HUD := preload("res://scripts/ui/hud.gd")
 const ROLLOVER_WAIT := 3.0
 const RECOVER_GHOST := 3.0
+const RESET_HOLD := 1.5          # the back-to-track button is held this long
+const RESET_SHOW := 0.35         # past this the press is no longer a menu tap
+const DRIVABLE_SPEED := 30.0     # km/h: above it, on the road and upright, no help is given
 const PAUSE := preload("res://scripts/ui/pause_menu.gd")
 
 var track: TrackGenerator
@@ -46,7 +49,11 @@ var _history: Dictionary = {}
 var _buffers: Array = []
 var _server_time := 0.0
 var _render_time := 0.0
-var _reset_cooldown := 0.0
+var reset_progress := 0.0        # how full the ring is, 0..1
+var _reset_held := 0.0           # how long the button has been down
+var _reset_charge := 0.0         # how long of that a reset was allowed
+var _reset_fired := false        # until the button is let go
+var _reset_notice := 0.0
 var _end_delay := 0.0
 var _closed := false
 var _scrape := 0.0
@@ -284,8 +291,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.toggle_tower()
 	elif event.is_action_pressed("pause"):
 		pause_menu.toggle()
-	elif event.is_action_pressed("reset_car"):
-		_request_reset()
+	elif event.is_action_released("menu_up"):
+		# Up is also the back-to-track button: only a short press walks the menu.
+		if _reset_held < RESET_SHOW:
+			hud.race_menu(-1, 0)
+	elif event.is_action_pressed("menu_down"):
+		hud.race_menu(1, 0)
+	elif event.is_action_pressed("menu_left"):
+		hud.race_menu(0, -1)
+	elif event.is_action_pressed("menu_right"):
+		hud.race_menu(0, 1)
 	elif event.is_action_pressed("pit_request"):
 		toggle_box()
 	elif event.is_action_pressed("pit_prev"):
@@ -297,7 +312,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pit_menu"):
 		hud.toggle_pit_menu()
 	elif event.is_action_pressed("pit_limiter"):
-		local_car().manual_limiter = not local_car().manual_limiter
+		# Out on the circuit a stray click would put the car to 80 km/h.
+		var mine := local_car()
+		if mine.manual_limiter or _near_pit_road(mine):
+			mine.manual_limiter = not mine.manual_limiter
 
 ## "BOX BOX": ask for a stop, or wave it off (also while already in the pit lane).
 func toggle_box() -> void:
@@ -323,20 +341,84 @@ func choose_compound(step: int) -> void:
 	if director.state == "grid" or director.state == "lights":
 		car.tyres.fit(car.next_compound)
 
-func _request_reset() -> void:
-	if director.state != "racing" or _reset_cooldown > 0.0:
+func _near_pit_road(car: FormulaCarController) -> bool:
+	return track.pit_u(car.s) <= TrackGenerator.PIT_LENGTH or fposmod(track.pit_start - car.s, track.length) < 250.0
+
+## A car that can simply be driven away gets no help: on the road, upright, facing the
+## right way and moving.
+func drivable(car: FormulaCarController) -> bool:
+	return not car.air and not car.off_track and car.speed_kmh() > DRIVABLE_SPEED \
+		and absf(angle_difference(car.yaw, track.yaw_at(car.s))) < PI * 0.5
+
+func can_reset(i: int) -> bool:
+	var car: FormulaCarController = cars[i]
+	if director.state != "racing" and director.state != "finished":
+		return false
+	return not (car.wrecked or car.reset_wanted or car.pit_state != PitSystem.State.NONE \
+		or director.info[i]["finished"] or drivable(car))
+
+## Holding the button fills the ring; a full ring asks the host for the reset.
+func _update_reset_button(delta: float) -> void:
+	_reset_notice = maxf(_reset_notice - delta, 0.0)
+	if not Input.is_action_pressed("reset_car"):
+		_reset_held = 0.0
+		_reset_charge = 0.0
+		_reset_fired = false
+		reset_progress = 0.0
 		return
-	_reset_cooldown = 3.0
+	_reset_held += delta
+	if _reset_fired or not can_reset(local_index):
+		_reset_charge = 0.0
+		reset_progress = 0.0
+		return
+	_reset_charge += delta
+	reset_progress = minf(_reset_charge / RESET_HOLD, 1.0)
+	if _reset_charge < RESET_HOLD - 0.001:
+		return
+	_reset_fired = true
+	reset_progress = 0.0
 	if authority:
-		local_car().reset_to_track()
+		local_car().reset_wanted = true
 	else:
+		_reset_notice = 3.0
 		Net.request_reset()
+
+## The ring is on screen from the moment a press stops being a tap.
+func reset_ring() -> float:
+	return reset_progress if _reset_held >= RESET_SHOW else 0.0
+
+func reset_waiting() -> bool:
+	return local_car().reset_wanted or _reset_notice > 0.0
+
+## Host: put waiting cars back once nothing is about to arrive there.
+func _step_resets() -> void:
+	for i in cars.size():
+		var car: FormulaCarController = cars[i]
+		if not car.reset_wanted:
+			continue
+		if car.wrecked or car.pit_state != PitSystem.State.NONE or drivable(car):
+			car.reset_wanted = false
+		elif _road_clear(car):
+			car.reset_wanted = false
+			car.reset_to_track()
+			car.recover_timer = RECOVER_GHOST
+			car.ghost = true
+
+## Nobody alongside the spot or within two seconds of it.
+func _road_clear(car: FormulaCarController) -> bool:
+	for other: FormulaCarController in cars:
+		if other == car or other.wrecked or other.pit_state != PitSystem.State.NONE:
+			continue
+		var closing := other.velocity().dot(track.tangent[other.idx])
+		var behind := wrapf(car.s - other.s, -track.length * 0.5, track.length * 0.5)
+		if closing > 3.0 and behind > -6.0 and behind < 10.0 + closing * 2.0:
+			return false
+	return true
 
 func _physics_process(delta: float) -> void:
 	sim_step(delta)
 
 func sim_step(delta: float) -> void:
-	_reset_cooldown = maxf(_reset_cooldown - delta, 0.0)
 	if authority and Net.is_active() and director.state == "grid":
 		_load_wait += delta
 		if (Net.everyone_loaded() and _load_wait > 1.0) or _load_wait > 25.0:
@@ -354,6 +436,7 @@ func sim_step(delta: float) -> void:
 			ais[local_index] = AIDriverController.new(me, GameState.config["difficulty"])
 		ais[local_index].update(cars, delta, racing)
 	else:
+		_update_reset_button(delta)
 		driver_input.apply(me, delta)
 		# Once across the line the car cruises itself in.
 		if director.info[local_index]["finished"]:
@@ -391,6 +474,7 @@ func _step_authority(delta: float, racing: bool) -> void:
 		if racing and not pit.update(car, cars, delta, true):
 			car.step(delta)
 		_check_rollover(i, delta)
+	_step_resets()
 	ghosts.update(cars, delta, racing, director.race_time)
 	if racing:
 		_collide(range(cars.size()), true)
@@ -409,9 +493,7 @@ func _check_rollover(i: int, delta: float) -> void:
 	if damage_mode == DamageModel.Mode.REALISTIC and car.overturned():
 		director.retire(i)
 	else:
-		car.reset_to_track()
-		car.recover_timer = RECOVER_GHOST
-		car.ghost = true
+		car.reset_wanted = true
 
 func _on_car_retired(i: int) -> void:
 	var car: FormulaCarController = cars[i]
@@ -653,8 +735,8 @@ func _on_race_event(event: Dictionary) -> void:
 		"reset":
 			if authority:
 				var i := peers.find(int(event["peer"]))
-				if i >= 0:
-					cars[i].reset_to_track()
+				if i >= 0 and can_reset(i):
+					cars[i].reset_wanted = true
 		"left":
 			# A player who leaves mid-race is taken over by the AI.
 			var i := peers.find(int(event["peer"]))
