@@ -70,7 +70,8 @@ func _beta(car: FormulaCarController) -> float:
 ## Signed angle from the car's nose to a point on the racing line, positive = right.
 func _aim(car: FormulaCarController) -> float:
 	var t: TrackGenerator = race.track
-	var look := 9.0 + car.speed() * 0.42
+	# Short at walking pace: aiming further ahead than a hairpin's radius cuts across it.
+	var look := 4.0 + car.speed() * 0.5
 	var i := t.index_at(car.s + look)
 	var target := t.point_at(car.s + look, t.line[i])
 	var to := target - car.position
@@ -92,8 +93,10 @@ func _drive_keyboard(car: FormulaCarController) -> void:
 	_key(KEY_S, car.speed() > want + 3.0)
 
 func _drive_pad(car: FormulaCarController) -> void:
-	var aim := _aim(car) - car.yaw_rate * 0.12
-	var gain := 2.2 + car.speed() * 0.03
+	# Steers for where the car is going, and hard enough to hold the line: the stick is
+	# gentle round the middle, so a small push barely turns the wheels at speed.
+	var aim := _aim(car) - atan2(car.vy, maxf(absf(car.vx), 8.0)) - car.yaw_rate * 0.12
+	var gain := 6.0 + car.speed() * 0.08
 	_axis(JOY_AXIS_LEFT_X, clampf(aim * gain, -1.0, 1.0))
 	var error := _target_speed(car, 0.9) - car.speed()
 	_axis(JOY_AXIS_TRIGGER_RIGHT, clampf(0.5 + error * 0.25, 0.0, 1.0))
@@ -145,6 +148,7 @@ func _lap(track: int, weather: String, pad: bool) -> Dictionary:
 ## Removes barriers and grass so a scenario measures the car, not the road's shape.
 func _open_road() -> void:
 	race.track.half_width = 600.0
+	race.track.width_half.fill(600.0)
 	race.track.wall_left.fill(600.0)
 	race.track.wall_right.fill(600.0)
 

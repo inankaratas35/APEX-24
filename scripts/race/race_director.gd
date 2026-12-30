@@ -8,7 +8,6 @@ signal lap_completed(car_index: int, lap_time: float)
 signal car_finished(car_index: int)
 signal car_retired(car_index: int)
 
-const CP := TrackGenerator.CHECKPOINTS
 const FINISH_GRACE := 45.0
 
 var track: TrackGenerator
@@ -72,15 +71,19 @@ func _track_car(i: int, authority: bool) -> void:
 	d["prev_s"] = s
 	if delta <= 0.0 or delta > 60.0 or d["finished"] or d["dnf"]:
 		return
-	var cp_s: float = length * int(d["next_cp"]) / CP
+	var checkpoints := track.checkpoints
+	var cp_s: float = length * int(d["next_cp"]) / checkpoints
 	var ahead := fposmod(cp_s - prev, length)
 	if ahead > delta:
 		return
 	var cp: int = d["next_cp"]
-	d["next_cp"] = (cp + 1) % CP
+	d["next_cp"] = (cp + 1) % checkpoints
 	# Three sectors, each ending on a checkpoint.
-	if (cp == 5 or cp == 11 or cp == 0) and int(d["completed"]) >= 0:
-		var k := 0 if cp == 5 else (1 if cp == 11 else 2)
+	@warning_ignore("integer_division")
+	var third := checkpoints / 3
+	if cp % third == 0 and int(d["completed"]) >= 0:
+		@warning_ignore("integer_division")
+		var k := cp / third - 1 if cp > 0 else 2
 		d["sectors"][k] = race_time - float(d["sector_start"])
 		d["sector_start"] = race_time
 	if cp != 0:

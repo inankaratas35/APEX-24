@@ -65,6 +65,8 @@ func _cycle(index: int, human: bool) -> void:
 			_drive(race, car, t)
 		race.sim_step(DT)
 		elapsed += DT
+		if not human and car.pit_state == 0 and int(elapsed * 60.0) % 15 == 0:
+			print("    T u=%.0f lat=%.1f v=%.0f in=%.2f steer=%.3f yr=%.2f vy=%.1f" % [fposmod(t.pit_u(car.s) + 300.0, t.length) - 300.0, car.lateral, car.speed(), car.steer_input, car.steer, car.yaw_rate, car.vy])
 		if car.pit_state != states[-1]:
 			states.append(car.pit_state)
 			if car.pit_state == PitSystem.State.SERVICE:
@@ -108,7 +110,8 @@ func _drive(race: Node, car: FormulaCarController, t: TrackGenerator) -> void:
 		var lat := lerpf(half, t.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET), smoothstep(-70.0, TrackGenerator.PIT_TAPER * 0.6, u))
 		var target := t.point_at(car.s + 8.0 + car.speed() * 0.3, lat)
 		var to := target - car.position
-		var angle := atan2(to.dot(car.side()), to.dot(car.forward()))
+		# Steers for where the car is going: it slides a little, and a driver allows for it.
+		var angle := atan2(to.dot(car.side()), to.dot(car.forward())) - atan2(car.vy, maxf(absf(car.vx), 8.0))
 		var delta := atan(2.0 * FormulaCarController.WHEELBASE * sin(angle) / maxf(Vector2(to.x, to.z).length(), 3.0))
 		steer = clampf(delta / FormulaCarController.max_steer_at(car.vx, car.wetness), -1.0, 1.0)
 		var want := t.line_speed[t.index_at(car.s + 5.0 + car.speed() * 0.5)] * 0.72
@@ -117,6 +120,9 @@ func _drive(race: Node, car: FormulaCarController, t: TrackGenerator) -> void:
 			want = minf(want, sqrt(30.0 * 30.0 + 2.0 * 15.0 * maxf(TrackGenerator.PIT_TAPER - u, 0.0)))
 		throttle = 1.0 if car.speed() < want else 0.0
 		brake = clampf((car.speed() - want) * 0.2, 0.0, 1.0)
+		# Nearly on full lock with a broken wing: off the throttle until the nose comes round.
+		if absf(steer) > 0.7:
+			throttle = 0.0
 	_hold("throttle", throttle)
 	_hold("brake", brake)
 	_hold("steer_right", maxf(steer, 0.0))

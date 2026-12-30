@@ -5,8 +5,12 @@ extends Node3D
 ## sampled data, so the same class works headless (build(..., false)).
 
 const STEP := 3.0
+const TOP_SPEED := 105.0        # m/s
+const LINE_INSET := 1.2          # the racing line's distance from the road edge
+const STREET_INSET := 1.7        # more between walls
 const KERB := 1.2
-const CHECKPOINTS := 16
+const GRAVEL_FROM := 4.5       # metres of tarmac between the road and a gravel trap
+const CHECKPOINT_SPACING := 150.0
 const HASH_CELL := 24.0
 # Pit road, in metres of arc from its entry (u) and of offset beyond the road edge.
 const PIT_BEFORE_LINE := 220.0   # longest run-up to the line, less when the last corner is near
@@ -15,6 +19,9 @@ const PIT_TAPER := 80.0          # the mouth, where it splits off; the barrier s
 const PIT_EXIT_TAPER := 50.0
 const PIT_LIMIT := 165.0         # the speed limit line
 const PIT_GAP := 3.0             # grass between the road and the pit road
+# Past this offset at the mouth a car is on the pit road, not merely running wide: one
+# that is really in the lane has its centre a metre or more beyond the lane's near edge.
+const PIT_COMMIT := PIT_GAP + 0.6
 const PIT_WALL_OFFSET := 1.5     # the barrier stands in the grass
 const PIT_DRIVE_OFFSET := 5.2
 const PIT_BOX_OFFSET := 8.6
@@ -25,13 +32,18 @@ const PIT_SPEED := 22.2          # 80 km/h
 const PIT_MOUTH_BEND := 0.0012   # 1/m the road may bend away from the pit side at the mouth
 const MEDIUM := 1
 const SHARP := 2
+enum Runoff { GRASS, TARMAC, GRAVEL }
 
 var data: Dictionary = {}
 var path: Path3D
 var count := 0
 var length := 0.0
 var step := STEP
-var half_width := 7.0
+var half_width := 7.0          # the road's widest half; see half() where it narrows
+var checkpoints := 18
+var width_half := PackedFloat32Array()   # half the road width at each sample
+var runoff_left := PackedByteArray()     # Runoff beyond the kerb
+var runoff_right := PackedByteArray()
 var pos := PackedVector3Array()
 var tangent := PackedVector3Array()
 var right := PackedVector3Array()
@@ -59,12 +71,13 @@ func build(track_index: int, visuals: bool = true) -> void:
 	data = TracksData.get_track(track_index)
 	half_width = float(data["width"]) * 0.5
 	_sample_spline()
+	_compute_widths()
 	_compute_frames()
 	_build_hash()
-	_compute_walls()
 	_compute_racing_line()
 	compute_speed_profile(1.0)
 	_find_corners()
+	_compute_walls()
 	_build_pit_geometry()
 	_find_drs_zones()
 	if data.has("tunnel"):
@@ -80,8 +93,37 @@ func build(track_index: int, visuals: bool = true) -> void:
 		add_child(signs)
 		signs.build(self)
 
+## Control points of the centreline, from the circuit data.
+func _control_points() -> Array:
+	var raw: Array = Circuits.DATA[data["id"]][1]
+	var out: Array = []
+	for i in range(0, raw.size(), 3):
+		out.append(Vector3(raw[i], raw[i + 1], raw[i + 2]))
+	return out
+
+## Official lap length in metres.
+func official_length() -> float:
+	return float(Circuits.DATA[data["id"]][0])
+
+func _compute_widths() -> void:
+	width_half.resize(count)
+	width_half.fill(half_width)
+	for zone: Array in data.get("narrow", []):
+		for i in count:
+			var at := i * step
+			# Eased in and out over 30 m.
+			var inside := minf(smoothstep(float(zone[0]) - 30.0, zone[0], at), 1.0 - smoothstep(zone[1], float(zone[1]) + 30.0, at))
+			width_half[i] = minf(width_half[i], lerpf(half_width, float(zone[2]) * 0.5, inside))
+
+## Half the road width at sample i.
+func half(i: int) -> float:
+	return width_half[i]
+
+func half_at(s: float) -> float:
+	return width_half[index_at(s)]
+
 func _sample_spline() -> void:
-	var points: Array = data["points"]
+	var points := _control_points()
 	var n := points.size()
 	var curve := Curve3D.new()
 	curve.bake_interval = 1.0
@@ -95,6 +137,7 @@ func _sample_spline() -> void:
 	path.curve = curve
 	add_child(path)
 	length = curve.get_baked_length()
+	checkpoints = clampi(roundi(length / CHECKPOINT_SPACING / 3.0), 6, 16) * 3
 	count = int(length / STEP)
 	step = length / count
 	pos.resize(count)
@@ -159,75 +202,177 @@ func clearance(p: Vector3, radius: float) -> float:
 		best = minf(best, Vector2(p.x - pos[i].x, p.z - pos[i].z).length())
 	return best
 
+## Widest the run-off gets, for keeping scenery clear.
 func _runoff_width() -> float:
-	return 2.0 if data["biome"] == "coast" or data["biome"] == "city" else 9.0
+	return 2.0 if data["runoff"] == "street" else 22.0
 
+## What is underfoot beyond the kerb at sample i and lateral offset `lat`.  Gravel traps
+## begin a car's width or two out; before them lies tarmac.
+func runoff_at(i: int, lat: float) -> int:
+	var kind: int = (runoff_left if lat < 0.0 else runoff_right)[i]
+	if kind == Runoff.GRAVEL and absf(lat) < width_half[i] + GRAVEL_FROM:
+		return Runoff.TARMAC
+	return kind
+
+## Barrier distance from the centreline and what lies beyond the kerb.  Street circuits have
+## the walls at the roadside; the others widen on the outside of each corner, where gravel or
+## tarmac catches whoever runs out of road.
 func _compute_walls() -> void:
 	wall_left.resize(count)
 	wall_right.resize(count)
-	var run := _runoff_width()
-	for i in count:
-		for side in [-1.0, 1.0]:
-			var w: float = half_width + run
-			# Inside of a tight corner: never let the offset fold past the turn centre.
-			var k := curvature[i]
-			if k * side < 0.0 and absf(k) > 0.001:
-				w = minf(w, maxf(half_width + 0.9, 0.85 / absf(k)))
-			# Never let a wall reach into another part of the lap.
-			while w > half_width + 0.9:
-				var probe: Vector3 = pos[i] + right[i] * side * w
-				var blocked := false
-				for j in samples_near(probe, half_width + 2.0):
-					if arc_distance(i, j) > 70.0 and absf(pos[j].y - pos[i].y) < 5.0 \
-							and Vector2(probe.x - pos[j].x, probe.z - pos[j].z).length() < half_width + 1.0:
-						blocked = true
-						break
-				if not blocked:
-					break
-				w -= 0.8
-			if side < 0.0:
-				wall_left[i] = w
-			else:
-				wall_right[i] = w
+	runoff_left.resize(count)
+	runoff_right.resize(count)
+	var street: bool = data["runoff"] == "street"
+	var trap: int = Runoff.TARMAC if data["runoff"] == "tarmac" or street else Runoff.GRAVEL
+	for side in [-1.0, 1.0]:
+		var run := PackedFloat32Array()
+		run.resize(count)
+		run.fill(2.0 if street else 9.0)
+		var kind := PackedByteArray()
+		kind.resize(count)
+		kind.fill(Runoff.TARMAC if street else Runoff.GRASS)
+		if not street:
+			for corner in corners:
+				# corner["dir"] is +1 for a right turn: the outside is then on the left.
+				if float(corner["dir"]) * side > 0.0:
+					continue
+				var room := 22.0 if float(corner["speed"]) < 62.0 else 16.0
+				var from := int((float(corner["start_s"]) - 40.0) / step)
+				var span := int((fposmod(float(corner["end_s"]) - float(corner["start_s"]), length) + 100.0) / step)
+				for n in span:
+					var i := posmod(from + n, count)
+					run[i] = maxf(run[i], room)
+					kind[i] = trap
+		var walls := PackedFloat32Array()
+		walls.resize(count)
+		for i in count:
+			# No sudden steps in the barrier: it widens and narrows over some 80 m.
+			var sum := 0.0
+			for n in range(-13, 14):
+				sum += run[posmod(i + n, count)]
+			walls[i] = minf(_wall_at(i, side, width_half[i] + sum / 27.0), _deck_limit(i))
+		if side < 0.0:
+			wall_left = walls
+			runoff_left = kind
+		else:
+			wall_right = walls
+			runoff_right = kind
 
+## A bridge is only as wide as its deck: no run-off where the lap passes underneath.
+func _deck_limit(i: int) -> float:
+	var limit := INF
+	for j in samples_near(pos[i], 45.0):
+		if pos[i].y - pos[j].y < 4.5 or arc_distance(i, j) <= 70.0:
+			continue
+		var away := Vector2(pos[i].x - pos[j].x, pos[i].z - pos[j].z).length()
+		limit = minf(limit, width_half[i] + 1.2 + maxf(away - width_half[j] - 14.0, 0.0))
+	return limit
+
+## Barrier distance from the centreline at any arc length, between the samples too.
+func wall_at(s: float, side: float) -> float:
+	var walls := wall_left if side < 0.0 else wall_right
+	var f := fposmod(s, length) / step
+	var i := int(f) % count
+	return lerpf(walls[i], walls[(i + 1) % count], f - floorf(f))
+
+## The racing line's offset anywhere along the lap, between the samples either side.
+func line_at(s: float) -> float:
+	var f := fposmod(s, length) / step
+	var i := int(f) % count
+	return lerpf(line[i], line[(i + 1) % count], f - floorf(f))
+
+## True where this stretch is carried over another part of the lap.
+func over_the_road(i: int) -> bool:
+	for j in samples_near(pos[i], half_width + 4.0):
+		if pos[i].y - pos[j].y >= 4.5 and arc_distance(i, j) > 70.0 \
+				and Vector2(pos[i].x - pos[j].x, pos[i].z - pos[j].z).length() < half_width * 2.0 + 1.0:
+			return true
+	return false
+
+## `w` pulled in where the barrier would fold past a corner's centre or cross the half-way
+## line to another part of the lap.
+func _wall_at(i: int, side: float, w: float) -> float:
+	var near := width_half[i] + 0.9
+	# Inside of a tight corner: never let the offset fold past the turn centre.
+	var k := curvature[i]
+	if k * side < 0.0 and absf(k) > 0.001:
+		w = minf(w, maxf(near, 0.85 / absf(k)))
+	while w > near:
+		var probe: Vector3 = pos[i] + right[i] * side * w
+		var blocked := false
+		for j in samples_near(probe, w + 2.0):
+			if arc_distance(i, j) > 70.0 and absf(pos[j].y - pos[i].y) < 5.0 \
+					and Vector2(probe.x - pos[j].x, probe.z - pos[j].z).length() < maxf(width_half[j] + 1.0, w - 0.8):
+				blocked = true
+				break
+		if not blocked:
+			break
+		w -= 0.8
+	return maxf(w, near)
+
+## The line of least bending that stays on the road: wide in, clip the apex, wide out.  Each
+## sample moves towards where a smooth curve through its neighbours would put it, first over
+## long spans and then short ones.
 func _compute_racing_line() -> void:
 	line.resize(count)
 	line.fill(0.0)
-	var limit := half_width - 1.5
-	var span := 5
-	for it in 160:
-		for i in count:
-			var a := (i - span + count) % count
-			var b := (i + span) % count
-			var mid := (pos[a] + right[a] * line[a] + pos[b] + right[b] * line[b]) * 0.5
-			var target := (mid - pos[i]).dot(right[i])
-			line[i] = clampf(lerpf(line[i], target, 0.7), -limit, limit)
-		if it == 100:
-			span = 2
+	var at := PackedVector3Array()
+	at.resize(count)
+	for i in count:
+		at[i] = pos[i]
+	for span: int in [24, 16, 10, 6, 3]:
+		for it in 120:
+			for i in count:
+				var p := (4.0 * (at[(i - span + count) % count] + at[(i + span) % count]) \
+						- at[(i - 2 * span + 2 * count) % count] - at[(i + 2 * span) % count]) / 6.0
+				var limit := width_half[i] - (STREET_INSET if data["runoff"] == "street" else LINE_INSET)
+				line[i] = clampf(lerpf(line[i], (p - pos[i]).dot(right[i]), 0.5), -limit, limit)
+				at[i] = pos[i] + right[i] * line[i]
 
-## Maximum speed at every sample given a grip factor (1 dry, about 0.7 wet).
+## Share of the car's cornering and braking a computer driver plans on.
+static var plan_corner := 0.94
+static var plan_brake := 0.88
+
+## Maximum speed at every sample given a grip factor (1 dry, about 0.7 wet), from what the
+## car itself can do: the corner under each sample, then braking back from it.
 func compute_speed_profile(grip: float) -> void:
 	line_speed.resize(count)
 	var pts := PackedVector3Array()
 	pts.resize(count)
 	for i in count:
 		pts[i] = pos[i] + right[i] * line[i]
+	var bend := PackedFloat32Array()
+	bend.resize(count)
+	var mu := FormulaCarController.MU * grip * plan_corner * track_grip()
+	var wing := 0.6 * FormulaCarController.CLA * wing_level() / FormulaCarController.MASS
 	for i in count:
 		var a := pts[(i - 4 + count) % count]
 		var b := pts[i]
 		var c := pts[(i + 4) % count]
 		var ab := Vector2(b.x - a.x, b.z - a.z)
 		var bc := Vector2(c.x - b.x, c.z - b.z)
-		var k := absf(ab.angle_to(bc)) / maxf((ab.length() + bc.length()) * 0.5, 0.1)
-		var mu := 1.55 * grip
-		var denom := k - mu * 0.0022
-		line_speed[i] = 98.0 if denom <= 0.0001 else minf(98.0, sqrt(mu * 9.8 / denom))
-	var decel := 24.0 * grip
+		bend[i] = absf(ab.angle_to(bc)) / maxf((ab.length() + bc.length()) * 0.5, 0.1)
+		var denom := bend[i] - mu * wing
+		line_speed[i] = TOP_SPEED if denom <= 0.0001 else minf(TOP_SPEED, sqrt(mu * FormulaCarController.G / denom))
+	var drag := 0.6 * FormulaCarController.CDA / FormulaCarController.MASS
+	var share := grip * track_grip()
 	for lap in 2:
 		for n in count:
 			var i := count - 1 - n
 			var next := line_speed[(i + 1) % count]
+			var held := FormulaCarController.corner_grip(next) * share
+			# What the corner itself is using is not there for the brakes.
+			var used := clampf(next * next * bend[i] / held, 0.0, 0.97)
+			var decel := plan_brake * minf(held, FormulaCarController.MAX_BRAKE / FormulaCarController.MASS) * sqrt(1.0 - used * used) \
+					+ drag * next * next
 			line_speed[i] = minf(line_speed[i], sqrt(next * next + 2.0 * decel * step))
+
+## The surface's own grip, and the downforce the circuit is run with.
+func track_grip() -> float:
+	return float(data.get("grip", 1.0))
+
+func wing_level() -> float:
+	return float(data.get("wing", 1.0))
 
 func _find_corners() -> void:
 	corners.clear()
@@ -310,7 +455,7 @@ func _find_drs_zones() -> void:
 				runs.append([start * step + 25.0, i * step - 10.0])
 			start = -1
 	runs.sort_custom(func(a: Array, b: Array) -> bool: return a[1] - a[0] > b[1] - b[0])
-	drs_zones = runs.slice(0, 3)
+	drs_zones = runs.slice(0, int(data["drs"]))
 
 func in_drs_zone(s: float) -> bool:
 	for z in drs_zones:
@@ -482,7 +627,7 @@ func lateral_limits(i: int, current: float) -> Vector2:
 		# At the barrier's nose only a car already on the pit road goes inside: one that
 		# has run wide on to the grass is turned back to the track.
 		var nose := pit_u(i * step) < PIT_TAPER + 4.0
-		var in_lane := current * pit_side > half_width + (PIT_GAP if nose else PIT_WALL_OFFSET)
+		var in_lane := current * pit_side > half_width + (PIT_COMMIT if nose else PIT_WALL_OFFSET)
 		var edge := wall + 0.95 if in_lane else wall - 0.95
 		# The wall replaces the near limit (lane side) or the far limit (track side).
 		if in_lane == (pit_side < 0.0):

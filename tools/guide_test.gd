@@ -198,6 +198,7 @@ func _pit_route(name: String, t: TrackGenerator) -> void:
 			var point: Dictionary = points[k]
 			if k > 0 and absf(float(point["lateral"]) - float(points[k - 1]["lateral"])) > 1.6:
 				jumps += 1
+				print("    jump at d=%.0f: %.1f -> %.1f (s %.0f, line %.1f)" % [point["d"], points[k - 1]["lateral"], point["lateral"], point["s"], t.line[t.index_at(point["s"])]])
 			var limits := t.lateral_limits(t.index_at(point["s"]), point["lateral"])
 			if float(point["lateral"]) < limits.x or float(point["lateral"]) > limits.y:
 				outside += 1

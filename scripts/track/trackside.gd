@@ -41,8 +41,7 @@ func _free(s: float, side: float) -> bool:
 	return not t.in_tunnel(s) and not (side == t.pit_side and t.pit_u(s + 10.0) < TrackGenerator.PIT_LENGTH + 20.0)
 
 func _wall(s: float, side: float) -> float:
-	var i := t.index_at(s)
-	return t.wall_left[i] if side < 0.0 else t.wall_right[i]
+	return t.wall_at(s, side)
 
 ## A point `off` metres beyond the barrier (negative: just in front of it), `up` above it.
 func _at(s: float, side: float, off: float, up: float) -> Vector3:

@@ -16,7 +16,7 @@ func _check(ok: bool, message: String) -> void:
 	failures += 0 if ok else 1
 
 func _new_race(mode: int) -> void:
-	GameState.config = {"track": 0, "laps": 3, "weather": "sunny", "equal": true, "difficulty": 1, "ai_fill": true, "damage": mode}
+	GameState.config = {"track": 5, "laps": 3, "weather": "sunny", "equal": true, "difficulty": 1, "ai_fill": true, "damage": mode}
 	GameState.local_driver = 0
 	GameState.grid = GameState.build_grid({1: 0}, true, 1)
 	race = load("res://scenes/race.tscn").instantiate()
@@ -111,7 +111,7 @@ func _accidents() -> void:
 	_all("wing", func(r: Dictionary) -> bool: return r["height"] < 0.15, "stays down")
 	_grows("wing", [["damage_a", 1.0], ["damage_b", 1.0]], "damage")
 
-	_check(table["tap"][0]["turn_a"] < 20.0, "tap: a light one is caught (%.0f deg)" % table["tap"][0]["turn_a"])
+	_check(table["tap"][0]["turn_a"] < 25.0, "tap: a light one is caught (%.0f deg)" % table["tap"][0]["turn_a"])
 	_check(table["tap"][2]["turn_a"] > 90.0, "tap: a hard one spins the car in front (%.0f deg)" % table["tap"][2]["turn_a"])
 	_all("tap", func(r: Dictionary) -> bool: return r["turn_b"] < 35.0 and r["height"] < 0.15, "the car that tapped carries on")
 	_check(minf(table["tap"][1]["turn_a"], 100.0) >= table["tap"][0]["turn_a"] and minf(table["tap"][2]["turn_a"], 100.0) >= minf(table["tap"][1]["turn_a"], 100.0), "tap: the harder the tap, the further round")

@@ -1,7 +1,7 @@
 # APEX 24
 
 A parody Formula racing game built with **Godot 4.3** (Forward+ / Vulkan). 12 teams, 24 drivers,
-10 original circuits, solo races against AI and 24-player multiplayer. Turkish (default) and English.
+10 circuits laid out at real size, solo races against AI and 24-player multiplayer. Turkish (default) and English.
 
 All teams, drivers, sponsors and tracks are parodies or inventions. This project is not affiliated with,
 endorsed by or connected to Formula 1, the FIA, any real team, driver or sponsor.
@@ -67,6 +67,12 @@ size, and whether it shakes on a hard knock.
 
 ## Race systems
 
+- **Circuits:** 3.3 to 5.9 km, under invented names, from the centrelines of
+  [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, see `THIRD_PARTY.md`), with hand-made
+  height profiles. Gravel, grass and tarmac run-off drive differently; street circuits have the walls at the
+  roadside.
+- **Race length:** 1 to 20 laps, 25 %, 50 %, the full Grand Prix distance or any number up to 78. The setup
+  screen shows how long it will take. Tyre wear scales with the distance, so a full race needs a stop or two.
 - **Damage** (Off / Visual / Standard / Realistic, chosen in race setup): twelve zones (both halves of the
   front wing, nose, rear wing, both sidepods, engine cover, floor, four wheels) that scuff, bend and come
   off. A damaged car stays drivable to the pits except in Realistic mode.
@@ -109,7 +115,7 @@ Host and clients must run the same version. The host's machine is authoritative.
 ## Layout
 
 ```
-data/      roster, tracks, localization, config
+data/      roster, tracks, circuit centrelines, localization, config
 scripts/   autoload, car, track, gfx, camera, audio, race, net, ui
 shaders/   car paint, carbon, tyres, asphalt, kerbs, water, sky, motion blur
 scenes/    one small scene per screen (content is built in code)
@@ -122,6 +128,15 @@ tools/     validator, headless tests, screenshot/benchmark tools, Blender car ge
 python tools/validate_project.py
 python tools/verify_audio.py
 godot --headless --path . res://tools/smoke_test.tscn -- all 1     # 10 tracks, 24 AI cars
+godot --headless --path . res://tools/track_test.tscn              # real lengths, no kinks, run-off surfaces
+godot --headless --path . res://tools/laptime_test.tscn            # AI laps against each circuit's target time
+godot --headless --path . res://tools/race_length_test.tscn        # lap choices, race time, tyre life
+godot --headless --path . res://tools/full_race_test.tscn          # a whole Grand Prix with 24 cars
+godot --path . res://tools/load_test.tscn                          # every circuit loads in under 20 s
+godot --headless --path . res://tools/pit_entry_test.tscn          # who gets taken into the pits
+godot --headless --path . res://tools/reset_test.tscn              # holding to get back on the track
+godot --headless --path . res://tools/full_ghost_test.tscn         # no contact at all for five laps
+godot --headless --path . res://tools/address_test.tscn            # which address the room hands out
 godot --headless --path . res://tools/handling_test.tscn           # real keyboard and gamepad events
 godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends
 godot --headless --path . res://tools/input_test.tscn

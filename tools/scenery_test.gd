@@ -99,7 +99,8 @@ func _run() -> void:
 		for k in range(0, vertices.size(), 61):
 			var beside := _beside(track, vertices[k])
 			sampled += 1
-			if beside.x < beside.y - 0.3:
+			# The barrier widens smoothly; a nearest-sample reading is out by up to this.
+			if beside.x < beside.y - 0.5:
 				inside += 1
 	_check(sampled > 50 and inside == 0, "all of it at or behind the barrier (%d of %d inside)" % [inside, sampled])
 	if trackside.has_node("Bridge"):

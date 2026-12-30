@@ -12,7 +12,7 @@ const LEVELS := {
 	"scrape": [20.0, 45.0, 75.0], "angle": [20.0, 35.0, 55.0], "head": [12.0, 25.0, 45.0], "debris": [25.0, 50.0, 80.0],
 }
 const SINGLE := ["scrape", "angle", "head", "debris"]
-const BASE_S := 90.0
+const BASE_S := 90.0          # the scenes are staged on Strada (track 5), whose straight runs 600 m
 
 static func put(race: Node, car: FormulaCarController, s: float, lateral: float, speed: float) -> void:
 	var t: TrackGenerator = race.track

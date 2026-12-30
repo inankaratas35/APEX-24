@@ -324,6 +324,11 @@ const TINTS := {"pine": Color(0.20, 0.33, 0.21), "snowpine": Color(0.58, 0.68, 0
 func _plant_spot(area: AABB, clear: float, big: bool) -> Variant:
 	var x := area.position.x + _rng.randf() * area.size.x
 	var z := area.position.z + _rng.randf() * area.size.z
+	if _rng.randf() < 0.65:
+		var i := _rng.randi() % t.count
+		var off := (1.0 if _rng.randf() < 0.5 else -1.0) * (t.half_width + t._runoff_width() * 0.5 + clear + pow(_rng.randf(), 2.0) * 140.0)
+		x = t.pos[i].x + t.right[i].x * off + _rng.randf_range(-6.0, 6.0)
+		z = t.pos[i].z + t.right[i].z * off + _rng.randf_range(-6.0, 6.0)
 	var need := t.half_width + t._runoff_width() + clear
 	if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 12.0 if big else 9.0):
 		return null
@@ -416,15 +421,25 @@ func _build_grandstands() -> void:
 		MeshUtil.box(st, Vector3(6.4, 3.5, z), Vector3(0.25, 7.0, 0.25), Basis.IDENTITY, concrete)
 	var stand := MeshUtil.commit(st, _vertex_material(0.8), false)
 	var stands: Array = []
+	# [arc length, side] of each block of three.
+	var spots: Array = []
 	for frac in [0.0, 0.94, 0.04, 0.27, 0.49, 0.71]:
+		spots.append([frac * t.length, 1.0])
+	for corner in t.corners:
+		if bool(corner["heavy"]):
+			spots.append([float(corner["start_s"]) - 30.0, -float(corner["dir"])])
+	for spot in spots:
+		var side: float = spot[1]
 		for offset in [-20.0, 0.0, 20.0]:
-			var s: float = frac * t.length + offset
+			var s: float = fposmod(spot[0] + offset, t.length)
 			var i := t.index_at(s)
-			var at := t.point_at(s, t.wall_right[i] + 4.0)
-			if t.clearance(at + t.right[i] * 4.0, t.half_width + 9.0) < t.half_width + 7.0 or t.near_pit(at, 12.0):
+			var wall: float = t.wall_right[i] if side > 0.0 else t.wall_left[i]
+			var at := t.point_at(s, side * (wall + 4.0))
+			var out := t.right[i] * side
+			if t.clearance(at + out * 4.0, t.half_width + 9.0) < t.half_width + 7.0 or t.near_pit(at, 12.0) or trackside.blocked(at.x, at.z):
 				continue
 			# Local +X climbs away from the track.
-			var basis := Basis(Vector3.UP, t.yaw_at(s))
+			var basis := Basis(Vector3.UP, t.yaw_at(s) + (0.0 if side > 0.0 else PI))
 			var tr := Transform3D(basis, Vector3(at.x, t.pos[i].y - 0.3, at.z))
 			stands.append(tr)
 			var places: Array = []
@@ -451,7 +466,7 @@ func _build_fences_and_poles() -> void:
 	while s < t.length:
 		var i := t.index_at(s)
 		for side in [-1.0, 1.0]:
-			var w := t.wall_left[i] if side < 0.0 else t.wall_right[i]
+			var w := t.wall_at(s, side)
 			var at := t.point_at(s, side * (w + 0.1))
 			at.y = t.pos[i].y + side * clampf(w, 0.0, t.half_width + 2.0) * tan(t.bank[i])
 			fences.append(Transform3D(Basis(Vector3.UP, t.yaw_at(s)), at))
@@ -611,7 +626,9 @@ func _build_bridge_supports() -> void:
 	var concrete := RoadBuilder.flat_material(Color(0.42, 0.43, 0.46), 0.8)
 	for i in range(0, t.count, 8):
 		var p := t.pos[i]
-		if p.y < 5.0 or (t.data["biome"] != "city" and t.data["id"] != "kyoto"):
+		# The city's highway stands on pillars; elsewhere only a crossing needs them.
+		var city: bool = t.data["biome"] == "city"
+		if (city and p.y < 5.0) or (not city and not t.over_the_road(i) and not t.over_the_road(posmod(i - 8, t.count)) and not t.over_the_road((i + 8) % t.count)):
 			continue
 		# Leave the road passing underneath clear.
 		var blocked := false

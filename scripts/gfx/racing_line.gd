@@ -111,7 +111,7 @@ func route_lateral(d: float, box_u: float) -> float:
 	var half := track.half_width
 	var wall: float = (track.wall_left[i] if side < 0.0 else track.wall_right[i]) - 2.3
 	# Over to the pit half of the road, then out into the lane, then across into the stall.
-	var out := lerpf(track.line[i], side * (half - 2.0), smoothstep(-260.0, -100.0, d))
+	var out := lerpf(track.line_at(s), side * (half - 2.0), smoothstep(-260.0, -100.0, d))
 	var offset := TrackGenerator.PIT_DRIVE_OFFSET
 	offset = lerpf(offset, TrackGenerator.PIT_BOX_OFFSET, smoothstep(box_u - 14.0, box_u - 2.0, d))
 	var lane := side * minf(half + offset, maxf(wall, half - 2.0))

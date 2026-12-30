@@ -4,6 +4,7 @@ extends Node
 ## shot: menu | garage | race | setup | lobby | results | settings | damage | pit | ghost |
 ##       corner | pitentry | crew | debris | custom | troll | hud | light | follow |
 ##       assist (full ghost car ahead, back-to-track ring, race menu) | room (host lobby)
+## aerial: the whole circuit from straight above, then three slanted views of it.
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
@@ -154,7 +155,7 @@ func _run(track: int, weather: String) -> void:
 		Net.host(24299)
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "room": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow"]
+	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -394,6 +395,27 @@ func _staged(race: Node, tag: String) -> void:
 			race.rig.camera.look_at(t.point_at(t.pit_s(u + 10.0), t.pit_lateral(2.0)))
 			await _frames(5)
 			await _capture(tag + "_" + view[0])
+	elif shot == "aerial":
+		race.set_process(false)
+		race.rig.set_process(false)
+		race.hud.visible = false
+		var camera: Camera3D = race.rig.camera
+		camera.far = 20000.0
+		var mid := t.bounds.get_center()
+		var span := maxf(t.bounds.size.x * 0.62, t.bounds.size.z * 1.08)
+		camera.fov = 50.0
+		# A little off vertical, so "up" on the picture is north (-z).
+		camera.global_position = mid + Vector3(0, span * 1.05, span * 0.12)
+		camera.look_at(mid, Vector3.FORWARD)
+		await _frames(30)
+		await _capture(tag + "_plan")
+		for k in 3:
+			var s := t.length * (0.05 + 0.33 * k)
+			camera.fov = 60.0
+			camera.global_position = t.point_at(s, 0.0) + Vector3.UP * 55.0 - t.tangent[t.index_at(s)] * 110.0
+			camera.look_at(t.point_at(s + 90.0))
+			await _frames(20)
+			await _capture(tag + "_air%d" % k)
 	elif shot == "assist":
 		_clear_road(race)
 		race.ghosts.rule = SmartGhostDirector.Rule.FULL

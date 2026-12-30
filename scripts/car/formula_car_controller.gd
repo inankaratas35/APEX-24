@@ -17,7 +17,8 @@ const SPRING := 180000.0
 const DAMPER := 9000.0
 const POWER := 735000.0
 const ERS_POWER := 120000.0
-const MAX_DRIVE := 14500.0     # N, torque limit in the low gears
+const MAX_DRIVE := 14500.0     # N, torque limit through the middle gears
+const LAUNCH_DRIVE := 8800.0  # N, from a standstill
 const MAX_BRAKE := 46000.0
 const CDA := 1.35
 const CLA := 3.6
@@ -33,6 +34,9 @@ const SUBSTEPS := 4
 ## Limits of a launch: about two metres of air, however violent the hit.
 const MAX_LAUNCH := 6.0
 const MAX_TUMBLE := Vector2(2.5, 6.5)     # pitch and roll, rad/s
+## Grip and rolling resistance beyond the kerb, by TrackGenerator.Runoff: grass, tarmac, gravel.
+const OFF_GRIP := [0.62, 0.90, 0.55]
+const OFF_DRAG := [90.0, 0.0, 240.0]
 const AIR_G := 13.0              # in the air the car drops heavily rather than floats
 const MAX_SPIN := 6.0            # rad/s after a blow; driving alone stays under 2.8
 const MAX_LOCK := 0.46           # rad of road wheel, hairpins
@@ -119,6 +123,7 @@ var draft := 0.0
 var wetness := 0.0
 var on_kerb := false
 var off_track := false
+var ground_kind := -1        # TrackGenerator.Runoff while off the road
 var lockup := false
 var wheelspin := false
 var tc_active := false
@@ -380,7 +385,7 @@ static func corner_grip(v: float, wet: float = 0.0) -> float:
 ## Lock used by computer drivers and the pit assist: close to what the tyres need.
 static func max_steer_at(v: float, wet: float = 0.0) -> float:
 	var speed_sq := maxf(v * v, 1.0)
-	var allowance := lerpf(0.09, 0.005, clampf((absf(v) - 10.0) / 50.0, 0.0, 1.0))
+	var allowance := lerpf(0.09, 0.025, clampf((absf(v) - 10.0) / 50.0, 0.0, 1.0))
 	return clampf(atan(WHEELBASE * corner_grip(v, wet) / speed_sq) + allowance, 0.028, 0.36)
 
 ## Road-wheel angle for a person's steering input (-1..1).  The first part is the angle
@@ -419,11 +424,12 @@ func step(dt: float) -> void:
 
 	idx = track.nearest_index(position, idx)
 	lateral = track.lateral(position, idx)
-	var hw := track.half_width
+	var hw := track.half(idx)
 	var corner := absf(track.curvature[idx]) > 0.0045
 	var in_lane := track.in_pit_lane(s, lateral)
 	on_kerb = not in_lane and corner and absf(lateral) > hw - 0.7 and absf(lateral) < hw + 1.4 and speed() > 4.0
 	off_track = not in_lane and absf(lateral) > hw + (TrackGenerator.KERB if corner else 0.2)
+	ground_kind = track.runoff_at(idx, lateral) if off_track else -1
 
 	_update_spin()
 	tc_active = false
@@ -448,19 +454,19 @@ func _substep(dt: float) -> void:
 	var direction := 1.0 if vx >= 0.0 else -1.0
 
 	# Vertical loads: static split, aero and filtered longitudinal weight transfer.
-	var downforce := 0.6 * CLA * v * v * (1.0 - 0.18 * draft) * aero_downforce
+	var downforce := 0.6 * CLA * v * v * (1.0 - 0.18 * draft) * aero_downforce * track.wing_level()
 	var transfer := MASS * clampf(_ax, -45.0, 20.0) * CG_HEIGHT / WHEELBASE
 	var static_f := MASS * G * AXLE_R / WHEELBASE
 	var static_r := MASS * G * AXLE_F / WHEELBASE
 	var load_f := maxf(static_f + downforce * AERO_FRONT * downforce_front - transfer, static_f * 0.35)
 	var load_r := maxf(static_r + downforce * (1.0 - AERO_FRONT) * downforce_rear + transfer, static_r * 0.55)
 
-	var mu := MU * perf * tyres.grip(wetness)
+	var mu := MU * perf * tyres.grip(wetness) * track.track_grip()
 	mu *= 1.0 - 0.2 * shock
 	# How much the assists can still do: nothing in a spin, little just after a big knock.
 	var control := 0.0 if spinning else 1.0 - 0.9 * shock
 	if off_track:
-		mu *= 0.62
+		mu *= OFF_GRIP[ground_kind]
 	elif on_kerb:
 		mu *= 0.94
 	var grip_f := mu * load_f * grip_front
@@ -485,7 +491,9 @@ func _substep(dt: float) -> void:
 
 	# Engine.
 	var power := (POWER * perf + (ERS_POWER if ers_active else 0.0)) * power_mult
-	var drive := throttle * minf(power / maxf(absf(vx), 12.0), MAX_DRIVE)
+	# Off the line the gearbox and tyres, not the engine, decide how hard the car pulls.
+	var pull := lerpf(LAUNCH_DRIVE, MAX_DRIVE, clampf((absf(vx) - 20.0) / 30.0, 0.0, 1.0))
+	var drive := throttle * minf(power / maxf(absf(vx), 12.0), pull)
 	if vx > GEAR_TOP[7]:
 		drive = 0.0
 	if _shift_cut > 0.0:
@@ -545,9 +553,10 @@ func _substep(dt: float) -> void:
 	lockup = slip_ratio_front < -0.35 and v > 10.0
 	wheelspin = slip_ratio_rear > 0.2 and v > 1.0
 
-	var drag_scale := (0.87 if drs_open else 1.0) * (1.0 - 0.32 * draft) * drag_mult * aero_drag
+	# A low-downforce circuit is also a low-drag one.
+	var drag_scale := (0.87 if drs_open else 1.0) * (1.0 - 0.32 * draft) * drag_mult * aero_drag * (0.4 + 0.6 * track.wing_level())
 	var drag := 0.6 * CDA * drag_scale * vx * absf(vx)
-	var rolling := 160.0 * clampf(vx, -1.0, 1.0) + (vx * 90.0 if off_track else 0.0)
+	var rolling: float = 160.0 * clampf(vx, -1.0, 1.0) + (vx * OFF_DRAG[ground_kind] if off_track else 0.0)
 
 	var slope_f: float = ((_ground[0] + _ground[1]) - (_ground[2] + _ground[3])) * 0.5 / WHEELBASE
 	var slope_r: float = ((_ground[1] + _ground[3]) - (_ground[0] + _ground[2])) * 0.5 / (2.0 * HALF_TRACK)

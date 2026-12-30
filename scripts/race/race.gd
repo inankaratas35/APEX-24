@@ -122,7 +122,10 @@ func _ready() -> void:
 			local_index = i
 
 	director = RaceDirector.new()
-	director.setup(track, cars, config["laps"], int(config["track"]) * 977 + GameState.grid.size())
+	var laps := TracksData.race_laps(config)
+	for car: FormulaCarController in cars:
+		car.tyres.plan_race(int(config["track"]), laps)
+	director.setup(track, cars, laps, int(config["track"]) * 977 + GameState.grid.size())
 	director.lights_changed.connect(_on_lights)
 	director.race_started.connect(_on_go)
 	director.car_finished.connect(_on_car_finished)

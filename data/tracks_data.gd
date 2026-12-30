@@ -1,31 +1,54 @@
 class_name TracksData
 extends RefCounted
-## Ten original circuits. "points" are control points (x, elevation, z) of a closed Catmull-Rom spline.
+## Ten circuits under invented names, laid out on real centrelines (data/circuits.gd,
+## see THIRD_PARTY.md).  "width" is metres of road, "narrow" lists [from, to, width] in metres
+## round the lap, "runoff" is street, gravel or tarmac, "drs" the number of zones,
+## "laps_real" a full race and "lap_time" the dry racing lap in seconds the game is tuned to.
+## "grip" (surface) and "wing" (downforce run there) default to 1.
 
 const WEATHER: Array[String] = ["sunny", "overcast", "rain", "dynamic", "night"]
 
 const TRACKS: Array[Dictionary] = [
-	{"id": "schwarzwald", "name": "Schwarzwald Ring", "biome": "pine", "width": 14.0, "bank": 0.05, "weather": "rain",
-	"points": [Vector3(0,0,0), Vector3(260,0,0), Vector3(470,2,30), Vector3(560,5,150), Vector3(500,9,260), Vector3(580,12,380), Vector3(520,14,500), Vector3(360,12,520), Vector3(250,8,440), Vector3(120,6,500), Vector3(-80,8,560), Vector3(-260,10,500), Vector3(-300,7,370), Vector3(-200,4,280), Vector3(-330,3,190), Vector3(-360,1,60), Vector3(-220,0,0)]},
-	{"id": "monte_azur", "name": "Monte Azur", "biome": "coast", "width": 12.0, "bank": 0.02, "weather": "sunny", "tunnel": [0.52, 0.62],
-	"points": [Vector3(0,1,0), Vector3(220,1,0), Vector3(330,3,60), Vector3(330,8,190), Vector3(420,14,270), Vector3(390,18,380), Vector3(270,16,390), Vector3(190,12,310), Vector3(60,10,330), Vector3(-40,8,420), Vector3(-180,6,400), Vector3(-200,4,290), Vector3(-110,3,230), Vector3(-160,2,130), Vector3(-260,1,70), Vector3(-200,1,0)]},
+	{"id": "schwarzwald", "name": "Schwarzwald Ring", "biome": "pine", "width": 13.5, "bank": 0.05, "weather": "rain",
+	"runoff": "gravel", "drs": 2, "laps_real": 67, "lap_time": 76.0, "grip": 1.015},
+	{"id": "monte_azur", "name": "Monte Azur", "biome": "coast", "width": 11.5, "bank": 0.02, "weather": "sunny", "tunnel": [0.444, 0.611],
+	"narrow": [[880, 1450, 9.4], [2060, 2200, 10.0], [2520, 2780, 9.6], [2880, 3020, 10.0]],
+	"runoff": "street", "drs": 1, "laps_real": 78, "lap_time": 74.0},
 	{"id": "al_sahra", "name": "Al-Sahra Night", "biome": "desert", "width": 15.0, "bank": 0.03, "weather": "night",
-	"points": [Vector3(0,0,0), Vector3(380,0,0), Vector3(520,0,40), Vector3(500,0,150), Vector3(330,1,160), Vector3(270,2,260), Vector3(400,3,350), Vector3(520,3,460), Vector3(420,2,560), Vector3(180,1,520), Vector3(80,1,380), Vector3(-90,0,390), Vector3(-200,0,500), Vector3(-330,0,420), Vector3(-260,0,260), Vector3(-350,0,130), Vector3(-300,0,10)]},
+	"runoff": "tarmac", "drs": 3, "laps_real": 57, "lap_time": 93.0},
 	{"id": "kyoto", "name": "Kyoto Driftway", "biome": "sakura", "width": 12.5, "bank": 0.04, "weather": "overcast",
-	"points": [Vector3(-150,6,-90), Vector3(0,9,0), Vector3(150,6,90), Vector3(300,2,150), Vector3(430,0,80), Vector3(440,0,-60), Vector3(320,0,-150), Vector3(170,0,-105), Vector3(0,0,0), Vector3(-160,0,105), Vector3(-300,1,160), Vector3(-430,2,70), Vector3(-430,3,-70), Vector3(-300,4,-150)]},
-	{"id": "alps", "name": "Alps Summit", "biome": "alpine", "width": 13.0, "bank": 0.06, "weather": "dynamic",
-	"points": [Vector3(0,0,0), Vector3(200,4,0), Vector3(380,16,50), Vector3(450,28,170), Vector3(390,36,240), Vector3(250,40,200), Vector3(200,45,290), Vector3(330,54,380), Vector3(300,62,490), Vector3(130,58,500), Vector3(40,48,390), Vector3(-90,40,420), Vector3(-240,32,480), Vector3(-330,24,380), Vector3(-220,18,270), Vector3(-280,10,140), Vector3(-200,3,20)]},
-	{"id": "strada", "name": "Strada Veloce", "biome": "park", "width": 15.0, "bank": 0.03, "weather": "sunny",
-	"points": [Vector3(0,0,0), Vector3(350,0,0), Vector3(700,0,0), Vector3(800,0,40), Vector3(790,0,120), Vector3(840,0,200), Vector3(800,0,310), Vector3(680,0,360), Vector3(420,0,330), Vector3(200,0,370), Vector3(-100,0,480), Vector3(-330,0,470), Vector3(-430,0,350), Vector3(-380,0,200), Vector3(-430,0,80), Vector3(-320,0,0)]},
-	{"id": "neo_tokyo", "name": "Neo Tokyo Bay", "biome": "city", "width": 14.0, "bank": 0.02, "weather": "rain", "bridge": [0.40, 0.56],
-	"points": [Vector3(0,2,0), Vector3(300,2,0), Vector3(440,2,70), Vector3(430,2,180), Vector3(520,4,270), Vector3(500,12,400), Vector3(350,20,450), Vector3(100,20,440), Vector3(-80,12,430), Vector3(-170,4,340), Vector3(-90,2,240), Vector3(-200,2,180), Vector3(-350,2,230), Vector3(-430,2,130), Vector3(-340,2,0), Vector3(-170,2,-30)]},
-	{"id": "canyon", "name": "Canyon Apex", "biome": "canyon", "width": 13.5, "bank": 0.07, "weather": "sunny", "sunset": true,
-	"points": [Vector3(0,10,0), Vector3(240,6,-20), Vector3(400,0,60), Vector3(380,14,200), Vector3(470,26,320), Vector3(360,18,430), Vector3(200,6,370), Vector3(90,20,450), Vector3(-60,30,520), Vector3(-230,22,450), Vector3(-200,8,320), Vector3(-320,0,230), Vector3(-380,12,100), Vector3(-280,20,0), Vector3(-140,16,30)]},
+	"runoff": "gravel", "drs": 1, "laps_real": 53, "lap_time": 92.0, "grip": 1.02},
+	{"id": "alps", "name": "Alps Summit", "biome": "alpine", "width": 13.0, "bank": 0.04, "weather": "dynamic",
+	"runoff": "gravel", "drs": 3, "laps_real": 71, "lap_time": 67.0},
+	{"id": "strada", "name": "Strada Veloce", "biome": "park", "width": 13.0, "bank": 0.03, "weather": "sunny",
+	"runoff": "gravel", "drs": 2, "laps_real": 53, "lap_time": 82.0},
+	{"id": "neo_tokyo", "name": "Neo Tokyo Bay", "biome": "city", "width": 12.5, "bank": 0.02, "weather": "rain", "bridge": [0.57, 0.63],
+	"runoff": "street", "drs": 3, "laps_real": 62, "lap_time": 95.0},
+	{"id": "canyon", "name": "Canyon Apex", "biome": "canyon", "width": 15.0, "bank": 0.04, "weather": "sunny", "sunset": true,
+	"runoff": "tarmac", "drs": 2, "laps_real": 56, "lap_time": 97.0, "grip": 1.17, "wing": 1.3},
 	{"id": "moorland", "name": "Moorland GP", "biome": "moor", "width": 15.0, "bank": 0.04, "weather": "dynamic",
-	"points": [Vector3(0,0,0), Vector3(280,0,10), Vector3(470,1,90), Vector3(560,3,240), Vector3(500,4,390), Vector3(350,3,420), Vector3(260,2,340), Vector3(130,1,340), Vector3(50,2,450), Vector3(-110,4,540), Vector3(-290,5,500), Vector3(-380,3,360), Vector3(-300,2,240), Vector3(-380,1,110), Vector3(-280,0,0)]},
-	{"id": "serra", "name": "Serra Ridge", "biome": "jungle", "width": 14.0, "bank": 0.11, "weather": "dynamic",
-	"points": [Vector3(0,18,0), Vector3(230,14,0), Vector3(340,6,80), Vector3(300,0,180), Vector3(180,2,190), Vector3(120,8,280), Vector3(210,12,370), Vector3(330,16,420), Vector3(280,22,520), Vector3(90,20,510), Vector3(-20,12,400), Vector3(-30,6,280), Vector3(-160,4,250), Vector3(-280,10,330), Vector3(-380,16,240), Vector3(-330,22,90), Vector3(-200,21,10)]},
+	"runoff": "tarmac", "drs": 2, "laps_real": 52, "lap_time": 89.0, "grip": 1.09, "wing": 1.25},
+	{"id": "serra", "name": "Serra Ridge", "biome": "jungle", "width": 12.5, "bank": 0.06, "weather": "dynamic",
+	"runoff": "gravel", "drs": 2, "laps_real": 71, "lap_time": 72.0},
 ]
+
+const MAX_LAPS := 78
 
 static func get_track(index: int) -> Dictionary:
 	return TRACKS[clampi(index, 0, TRACKS.size() - 1)]
+
+## The laps a setup means: "lap_mode" is laps (the number in "laps"), custom (the same,
+## typed), quarter, half or full (of this circuit's real race).
+static func race_laps(config: Dictionary) -> int:
+	var real: int = get_track(int(config["track"]))["laps_real"]
+	match String(config.get("lap_mode", "laps")):
+		"quarter": return maxi(roundi(real * 0.25), 1)
+		"half": return maxi(roundi(real * 0.5), 1)
+		"full": return real
+	return clampi(int(config["laps"]), 1, MAX_LAPS)
+
+## Seconds a race of this many laps takes, with a stop for tyres in the longer ones.
+static func race_seconds(index: int, laps: int) -> float:
+	var data := get_track(index)
+	var stops := 1 if laps >= int(data["laps_real"]) / 2 else 0
+	return laps * float(data["lap_time"]) * 1.02 + stops * 24.0

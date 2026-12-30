@@ -14,7 +14,7 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 - [x] 1B. Ayrı pit yolu, yanlışlıkla pite girme yok (pit_entry_test: 10 pist, 50 geniş çıkış + 20 bilerek giriş)
 - [x] 1C. Radmin VPN adresi öne (address_test; lobide her adres ayrı kopyala düğmesi)
 - [x] 1D. Tam Hayalet modu (full_ghost_test 24 araç 5 tur 0 temas; net full 1+2 temas 0)
-- [ ] 2.  Gerçek boyutta pistler (f1-circuits, MIT), tur sayıları ve süreleri
+- [x] 2.  Gerçek boyutta pistler (f1-circuits, MIT), tur sayıları ve süreleri (track, laptime 30/30, race_length, full_race, load ≤11 sn)
 - [ ] 3.  Gerçekçi araç modeli (parça parça generate_f1_car)
 - [ ] 4.  Yarış kontrolü: bayraklar, VSC, Safety Car, cezalar
 - [ ] 5.  Monte Azur çevresi (sonra diğer 9 pist)
@@ -28,3 +28,25 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 - 1B: yapay zekâ pite kendisi sürüyor (pit assist artık girişte direksiyona dokunmuyor).
 - 1D: Rule.FULL = 3 (sona eklendi). race.no_contact(): temas yok, döküntü araca çarpmaz, YZ frenlemez (kendi çizgisine yayılır), yakın araçlar saydam. AŞAMA 4'te: bu modda temas cezası/SC/VSC yok, yalnız sarı bayrak + yolda kalan araç kısa süre sonra kaldırılır.
 - Ağ testi Tam Hayalet: %LOCALAPPDATA%/Temp/apex24-gfx/net_full.sh (host'a "full" argümanı).
+- 2: veri data/circuits.gd (tools/import_circuits.py; kaynak depo yeniden indirilmeli). Singapur ters çevrildi; Monaco start=2420, Silverstone start=3180. Yükseklik elle. Monaco 9,4 m'ye daralan bölümler (TrackGenerator.half(i)).
+- 2: tur süresi = plan_corner 0.94 / plan_brake 0.88 (yapay zekâ profili aracın fiziğinden), en-az-bükülme yarış çizgisi, COTA ve Silverstone için grip/wing. Testler zemini açarken width_half'ı da büyütmeli.
+- 2: pit 360 m; 12 takım garajı (her biri 2 araçlık, ikinci araç arkada bekler). Ayrıca yapılmadı: 24 ayrı garaj.
+- 2: AŞAMA 4 için: pist sınırı ihlali = dört teker dışarıda (araç merkezi half + 1,0 m ötesi). `car.off_track` merkezden 0,2 m'de tetiklenir (zemin fiziği için); yapay zekâ Interlagos/Monaco'da 0,5 m'ye kadar taşıyor, ihlal sayılmamalı.
+
+### Tur süreleri (kuru, yapay zekânın en iyi uçan turu; 2026-12-30)
+
+| Pist | Hedef | Zor | Orta (hedef +%3) | Kolay (hedef +%7) |
+|---|---|---|---|---|
+| monte_azur | 1:14 | 1:15.92 (+2,6%) | 1:16.73 (+0,7%) | 1:20.02 (+1,1%) |
+| schwarzwald | 1:16 | 1:17.95 (+2,6%) | 1:18.88 (+0,8%) | 1:21.83 (+0,6%) |
+| al_sahra | 1:33 | 1:33.95 (+1,0%) | 1:34.82 (-1,0%) | 1:37.87 (-1,7%) |
+| kyoto | 1:32 | 1:34.13 (+2,3%) | 1:35.30 (+0,6%) | 1:39.03 (+0,6%) |
+| alps | 1:07 | 1:08.45 (+2,2%) | 1:09.10 (+0,1%) | 1:11.15 (-0,8%) |
+| strada | 1:22 | 1:23.00 (+1,2%) | 1:23.68 (-0,9%) | 1:26.35 (-1,6%) |
+| neo_tokyo | 1:35 | 1:35.62 (+0,6%) | 1:36.77 (-1,1%) | 1:40.42 (-1,2%) |
+| canyon | 1:37 | 1:38.93 (+2,0%) | 1:40.13 (+0,2%) | 1:43.90 (+0,1%) |
+| moorland | 1:29 | 1:30.97 (+2,2%) | 1:32.02 (+0,4%) | 1:35.33 (+0,1%) |
+| serra | 1:12 | 1:13.52 (+2,1%) | 1:14.25 (+0,1%) | 1:17.10 (+0,1%) |
+
+Zor sütunu hedefe göre; Orta/Kolay sütunları kendi beklenen süresine (hedef ×1,03 / ×1,07) göre sapma. Duvar teması: 0. 0-100: 2,63 sn, üst hız 346 km/h.
+Alps tam yarış (71 tur, 24 araç): sonuna kadar hatasız, bellek 49 MB sabit, kare süresi artmadı, araç başı 1,7 pit.

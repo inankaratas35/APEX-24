@@ -69,6 +69,7 @@ func _response() -> void:
 	_load(0)
 	var t: TrackGenerator = race.track
 	t.half_width = 2000.0
+	t.width_half.fill(2000.0)
 	t.wall_left.fill(2000.0)
 	t.wall_right.fill(2000.0)
 	var car: FormulaCarController = race.local_car()
@@ -133,7 +134,8 @@ func _drive(track: int, pad: bool, from_s: float, to_s: float, label: String) ->
 			var aim := atan2(to.dot(car.side()), to.dot(car.forward())) - car.yaw_rate * 0.10
 			var want := line.recommended(line.index_of(car.s + 3.0 + car.speed() * 0.12)) * 0.93
 			if pad:
-				_axis(JOY_AXIS_LEFT_X, clampf(aim * (3.6 + car.speed() * 0.04), -1.0, 1.0))
+				# The stick is gentle round the middle: it takes a firm push to hold a line at speed.
+				_axis(JOY_AXIS_LEFT_X, clampf(aim * (6.0 + car.speed() * 0.08), -1.0, 1.0))
 				_axis(JOY_AXIS_TRIGGER_RIGHT, clampf(0.4 + (want - car.speed()) * 0.25, 0.0, 1.0))
 				_axis(JOY_AXIS_TRIGGER_LEFT, clampf((car.speed() - want) * 0.2 - 0.1, 0.0, 1.0))
 			else:

@@ -32,14 +32,16 @@ static func ground_material(color: Color, variation: float = 1.0, pebbles: float
 
 ## The road itself.  Each vertex carries the braking done there (red) and where the racing
 ## line runs (green), for the shader to lay rubber by.
-func _road_strip(st: SurfaceTool, from: int, to: int, x0: float, x1: float, braking: PackedFloat32Array) -> void:
+func _road_strip(st: SurfaceTool, from: int, to: int, f0: float, f1: float, braking: PackedFloat32Array) -> void:
 	for i in range(from, to):
 		var j := (i + 1) % t.count
 		var near := Color(braking[i], clampf(t.line[i] / t.half_width * 0.5 + 0.5, 0.0, 1.0), 0.0)
 		var far := Color(braking[j], clampf(t.line[j] / t.half_width * 0.5 + 0.5, 0.0, 1.0), 0.0)
 		var v0 := i * t.step
 		var v1 := (i + 1) * t.step
-		MeshUtil.shaded_quad(st, [_edge(i, x0, 0.0), _edge(i, x1, 0.0), _edge(j, x1, 0.0), _edge(j, x0, 0.0)],
+		var x0 := f0 * t.half_width
+		var x1 := f1 * t.half_width
+		MeshUtil.shaded_quad(st, [_edge(i, f0 * t.half(i), 0.0), _edge(i, f1 * t.half(i), 0.0), _edge(j, f1 * t.half(j), 0.0), _edge(j, f0 * t.half(j), 0.0)],
 			[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(x0, v0), Vector2(x1, v0), Vector2(x1, v1), Vector2(x0, v1)], [near, near, far, far])
 
 func _braking_zones() -> PackedFloat32Array:
@@ -52,7 +54,8 @@ func _braking_zones() -> PackedFloat32Array:
 	planner.free()
 	return out
 
-func _add(st: SurfaceTool, material: Material, tangents: bool = true, shadows: bool = false) -> void:
+## `reach` > 0 hides the piece beyond that many metres.
+func _add(st: SurfaceTool, material: Material, tangents: bool = true, shadows: bool = false, reach: float = 0.0) -> void:
 	var mesh := MeshUtil.commit(st, material, tangents)
 	if mesh.get_surface_count() == 0:
 		return
@@ -60,6 +63,7 @@ func _add(st: SurfaceTool, material: Material, tangents: bool = true, shadows: b
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+	mi.visibility_range_end = reach
 	add_child(mi)
 
 func _edge(i: int, d: float, lift: float) -> Vector3:
@@ -81,6 +85,13 @@ func _ribbon(st: SurfaceTool, from: int, to: int, d0: Callable, d1: Callable, li
 		MeshUtil.quad(st, [_edge(i, a, lift), _edge(i, b, lift), _edge(j, c, lift), _edge(j, d, lift)],
 			[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(a, v0), Vector2(b, v0), Vector2(c, v1), Vector2(d, v1)])
 
+## A ribbon from `near` out to `far` on one side of the road, wound to face up.
+func _band(st: SurfaceTool, from: int, to: int, near: Callable, far: Callable, side: float, lift: float) -> void:
+	if side < 0.0:
+		_ribbon(st, from, to, far, near, lift)
+	else:
+		_ribbon(st, from, to, near, far, lift)
+
 func build(track: TrackGenerator) -> void:
 	t = track
 	var asphalt := ShaderMaterial.new()
@@ -101,43 +112,43 @@ func build(track: TrackGenerator) -> void:
 	var grass := ground_material(Color(0.62, 0.46, 0.26) if sandy else Color(0.19, 0.26, 0.12), 0.6 if sandy else 1.0)
 	var gravel := ground_material(Color(0.46, 0.39, 0.28), 0.3, 1.0)
 	var tarmac := flat_material(Color(0.09, 0.09, 0.10), 0.7)
+	var apron := flat_material(Color(0.14, 0.14, 0.15), 0.75)
 	var wall := flat_material(Color(0.72, 0.73, 0.76), 0.55, 0.3)
 	var wall_trim := flat_material(Color(0.75, 0.05, 0.05), 0.5)
-	var hw := t.half_width
 
 	var from := 0
 	while from < t.count:
 		var to := mini(from + CHUNK, t.count)
 		var road := MeshUtil.begin()
 		for seg in 4:
-			var x0 := -hw + hw * 0.5 * seg
-			var x1 := x0 + hw * 0.5
-			_road_strip(road, from, to, x0, x1, braking)
+			_road_strip(road, from, to, -1.0 + 0.5 * seg, -0.5 + 0.5 * seg, braking)
 		_add(road, asphalt)
 
 		var kerbs := MeshUtil.begin()
 		var run_gravel := MeshUtil.begin()
+		var run_tarmac := MeshUtil.begin()
 		var run_grass := MeshUtil.begin()
 		var walls := MeshUtil.begin()
 		var trim := MeshUtil.begin()
 		for side in [-1.0, 1.0]:
 			var walls_arr := t.wall_left if side < 0.0 else t.wall_right
+			var kinds := t.runoff_left if side < 0.0 else t.runoff_right
 			var is_corner := func(i: int) -> bool: return absf(t.curvature[i]) > 0.0045 and not _in_pit_zone(i * t.step, side)
-			var kerb_out := func(i: int) -> float: return side * minf(hw + (TrackGenerator.KERB if is_corner.call(i) else 0.0), walls_arr[i])
-			var edge := func(_i: int) -> float: return side * hw
+			var kerb_out := func(i: int) -> float: return side * minf(t.half(i) + (TrackGenerator.KERB if is_corner.call(i) else 0.0), walls_arr[i])
+			var edge := func(i: int) -> float: return side * t.half(i)
 			var outer := func(i: int) -> float: return side * walls_arr[i]
-			if side < 0.0:
-				_ribbon(kerbs, from, to, kerb_out, edge, 0.02)
-			else:
-				_ribbon(kerbs, from, to, edge, kerb_out, 0.02)
-			# Gravel traps on the outside of corners, grass or tarmac elsewhere.
+			# A tarmac strip parts the kerb from a gravel trap.
+			var trap_from := func(i: int) -> float: return side * minf(t.half(i) + 4.5, walls_arr[i])
+			_band(kerbs, from, to, edge, kerb_out, side, 0.02)
 			for i in range(from, to):
-				var outside: bool = is_corner.call(i) and t.curvature[i] * side > 0.0
-				var target: SurfaceTool = run_gravel if outside else run_grass
-				if side < 0.0:
-					_ribbon(target, i, i + 1, outer, kerb_out, -0.02)
-				else:
-					_ribbon(target, i, i + 1, kerb_out, outer, -0.02)
+				match int(kinds[i]):
+					TrackGenerator.Runoff.GRAVEL:
+						_band(run_tarmac, i, i + 1, kerb_out, trap_from, side, -0.02)
+						_band(run_gravel, i, i + 1, trap_from, outer, side, -0.02)
+					TrackGenerator.Runoff.TARMAC:
+						_band(run_tarmac, i, i + 1, kerb_out, outer, side, -0.02)
+					_:
+						_band(run_grass, i, i + 1, kerb_out, outer, side, -0.02)
 				var j := (i + 1) % t.count
 				var a := _edge(i, side * walls_arr[i], -0.1)
 				var b := _edge(j, side * walls_arr[j], -0.1)
@@ -148,11 +159,12 @@ func build(track: TrackGenerator) -> void:
 		wall_two.cull_mode = BaseMaterial3D.CULL_DISABLED
 		var trim_two := wall_trim.duplicate() as StandardMaterial3D
 		trim_two.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_add(kerbs, kerb)
-		_add(run_gravel, tarmac if street else gravel)
-		_add(run_grass, tarmac if street else grass)
-		_add(walls, wall_two)
-		_add(trim, trim_two)
+		_add(kerbs, kerb, true, false, 900.0)
+		_add(run_gravel, gravel)
+		_add(run_tarmac, tarmac if street else apron)
+		_add(run_grass, grass)
+		_add(walls, wall_two, true, false, 1400.0)
+		_add(trim, trim_two, true, false, 900.0)
 		from = to
 	_build_markings()
 	_build_start_gantry()
@@ -185,10 +197,10 @@ func _text(text: String, position_value: Vector3, yaw: float, pixel: float, colo
 func _build_markings() -> void:
 	var white := flat_material(Color(0.92, 0.92, 0.92), 0.5)
 	var black := flat_material(Color(0.03, 0.03, 0.03), 0.5)
-	var cols := int(t.half_width * 2.0)
+	var cols := int(t.half_at(0.0) * 2.0)
 	for row in 2:
 		for c in cols:
-			var d := -t.half_width + c + 0.5
+			var d := -cols * 0.5 + c + 0.5
 			_box(t.point_at(row * 1.0, d) + Vector3.UP * 0.015, Vector3(1.0, 0.01, 1.0), t.yaw_at(0.0), white if (row + c) % 2 == 0 else black, false)
 	for slot in 24:
 		var g := t.grid_slot(slot)
@@ -199,25 +211,26 @@ func _build_markings() -> void:
 		var s: float = zone[0]
 		var yaw := t.yaw_at(s)
 		var side := -t.pit_side if _in_pit_zone(s, t.pit_side) else 1.0
-		var at := t.point_at(s, side * (t.half_width + 1.6))
+		var at := t.point_at(s, side * (t.half_at(s) + 1.6))
 		_box(at + Vector3.UP * 1.6, Vector3(1.6, 0.7, 0.1), yaw, green)
 		_text("DRS", at + Vector3.UP * 1.6 + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.07), yaw, 0.004, Color.BLACK)
 	# Checkpoint posts.
 	var post := flat_material(Color(1.0, 0.75, 0.05), 0.5, 0.0, 0.6)
-	for k in range(1, TrackGenerator.CHECKPOINTS):
-		var s := t.length * k / TrackGenerator.CHECKPOINTS
+	for k in range(1, t.checkpoints):
+		var s := t.length * k / t.checkpoints
 		for side in [-1.0, 1.0]:
 			if not _in_pit_zone(s, side):
-				_box(t.point_at(s, side * (t.half_width + 1.4)) + Vector3.UP * 0.5, Vector3(0.12, 1.0, 0.12), t.yaw_at(s), post, false)
+				var wall: float = (t.wall_left if side < 0.0 else t.wall_right)[t.index_at(s)]
+				_box(t.point_at(s, side * (wall - 0.3)) + Vector3.UP * 0.5, Vector3(0.12, 1.0, 0.12), t.yaw_at(s), post, false)
 
 func _gantry(s: float, title: String, color: Color) -> Vector3:
 	var yaw := t.yaw_at(s)
 	var basis := Basis(Vector3.UP, yaw)
 	var steel := flat_material(Color(0.12, 0.12, 0.14), 0.4, 0.8)
 	var centre := t.point_at(s)
-	var span := t.half_width + 1.8
-	# Legs stay out of the pit lane: the gantry stretches across it instead.
-	var spans := {-1.0: span, 1.0: span}
+	# Legs stand behind the barriers, and stay out of the pit lane: the gantry stretches across it.
+	var at_i := t.index_at(s)
+	var spans := {-1.0: t.wall_left[at_i] + 0.6, 1.0: t.wall_right[at_i] + 0.6}
 	if t.pit_u(s) < TrackGenerator.PIT_LENGTH:
 		spans[t.pit_side] = t.half_width + TrackGenerator.PIT_OUTER_OFFSET + 0.8
 	for side in [-1.0, 1.0]:

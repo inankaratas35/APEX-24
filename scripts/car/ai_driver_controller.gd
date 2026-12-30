@@ -2,7 +2,8 @@ class_name AIDriverController
 extends RefCounted
 ## Racing-line follower with overtaking, side-by-side avoidance and wet braking.
 
-const PACE := [0.86, 0.93, 1.0]
+const PACE := [0.895, 0.97, 1.0]
+const CAUTIOUS_FOR := 25.0       # seconds from the lights in which the pack is given room
 
 var car: FormulaCarController
 var pace := 0.93
@@ -103,7 +104,7 @@ func _strategy() -> void:
 	var want := car.damage_mode >= DamageModel.Mode.STANDARD and car.damage.needs_repair()
 	want = want or ((worn or wrong) and car.laps_left > 1)
 	car.pit_request = want
-	car.next_compound = TireSet.suited(wet, _dry_choice)
+	car.next_compound = TireSet.suited(wet, car.tyres.covering(car.laps_left))
 
 func update(cars: Array, dt: float, racing: bool) -> void:
 	var track := car.track
@@ -153,10 +154,13 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 			# A ghost opens up the gap it needs to turn solid again.
 			# Leave more in hand the faster the two are going.
 			var keep := 8.2 if car.ghost else (10.0 if trouble else 6.8 + v * 0.03)
+			# Off the line, with cars all round, more is left in hand.
+			var early := _go_time < CAUTIOUS_FOR
+			keep += 1.5 if early else 0.0
 			var room := maxf(gap - keep, 0.0)
 			# What counts is how fast it is getting down the road, not sliding across it.
 			var ahead: float = maxf(other.velocity().dot(track.tangent[other.idx]), 0.0)
-			follow_speed = minf(follow_speed, sqrt(ahead * ahead + 2.0 * 11.0 * room) - (2.0 if gap < keep else 0.0))
+			follow_speed = minf(follow_speed, sqrt(ahead * ahead + 2.0 * (8.0 if early else 11.0) * room) - (2.0 if gap < keep else 0.0))
 
 	_offset = move_toward(_offset, _desired, dt * 4.5)
 	var target_d := clampf(_leave_room(line_d + _offset), -limit, limit)
@@ -181,6 +185,10 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	var target := track.point_at(car.s + look, target_d)
 	var to := target - car.position
 	var angle := atan2(to.dot(car.side()), to.dot(car.forward()))
+	# A damaged car slides more, so its driver steers for where it is going, not where the
+	# nose points, or it would weave wider and wider down a fast straight.
+	if car.steer_pull != 0.0 or minf(car.downforce_front, car.downforce_rear) < 0.99:
+		angle -= atan2(car.vy, maxf(absf(car.vx), 8.0))
 	var distance := maxf(Vector2(to.x, to.z).length(), 3.0)
 	var delta := atan(2.0 * 3.5 * sin(angle) / distance)
 	car.steer_input = clampf(delta / FormulaCarController.max_steer_at(car.vx, car.wetness) * 1.05, -1.0, 1.0)
@@ -188,8 +196,14 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	# Corner speed scales with the square root of the grip the fitted tyres offer.
 	var wet_factor := minf(sqrt(car.tyres.grip(car.wetness)) * lerpf(1.0, 0.96, car.wetness), 1.0)
 	# A hurt car corners slower.
-	wet_factor *= sqrt(car.grip_front * lerpf(1.0, minf(car.downforce_front, car.downforce_rear), 0.6))
+	var aero := minf(car.downforce_front, car.downforce_rear)
+	wet_factor *= sqrt(car.grip_front * lerpf(1.0, aero, 0.6))
+	# With a wing hanging off, a driver leaves a margin: there is no knowing where it will go.
+	if aero < 0.8:
+		wet_factor *= 0.94
 	var want := track.line_speed[track.index_at(car.s + 3.0 + v * 0.16 / maxf(wet_factor * wet_factor, 0.5))] * pace * wet_factor * (0.5 + 0.5 * car.perf)
+	if _go_time < CAUTIOUS_FOR and not no_contact:
+		want *= 0.95
 	want = minf(want, follow_speed)
 	if pit_distance >= 0.0:
 		want = minf(want, sqrt(TrackGenerator.PIT_SPEED * TrackGenerator.PIT_SPEED + 2.0 * 8.0 * pit_distance))
@@ -204,7 +218,11 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	else:
 		car.throttle = 0.25 if error > -1.5 else 0.0
 		# Stamp on the brakes when it is the car ahead that demands it.
-		car.brake = 0.0 if error > -1.5 else clampf(-error * (0.35 if want == follow_speed else 0.14), 0.0, 1.0)
+		car.brake = 0.0 if error > -1.0 else clampf(-error * 0.35, 0.0, 1.0)
+	# Full lock and still running wide: more speed only pushes further, and the catch that
+	# follows is a weave.  Lift until the front tyres bite again.
+	if absf(car.steer_input) > 0.95 and v > 25.0:
+		car.throttle = minf(car.throttle, 0.1)
 	var straight := absf(track.curvature[ahead_i]) < 0.003
 	car.drs_request = straight
 	car.ers_request = straight and car.ers > 0.35

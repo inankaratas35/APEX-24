@@ -126,8 +126,13 @@ def check_content():
     ids = re.findall(r'\{"id": "(\w+)", "name": "[^"]+", "biome"', tracks)
     if len(set(ids)) != 10:
         errors.append(f"expected 10 tracks, found {len(set(ids))}")
-    if tracks.count('"points": [') != len(ids):
-        errors.append("every track needs a points list")
+    circuits = read(os.path.join(ROOT, "data", "circuits.gd"))
+    for track_id in ids:
+        if f'"{track_id}": [' not in circuits:
+            errors.append(f"data/circuits.gd has no centreline for {track_id}")
+    for field in ("laps_real", "lap_time"):
+        if tracks.count(f'"{field}"') < len(ids):
+            errors.append(f"every track needs {field}")
     keys = set(re.findall(r'^\t"(\w+)": \[', read(os.path.join(ROOT, "data", "localization.gd")), re.M))
     for path in files(".gd"):
         for key in re.findall(r'Loc\.t\("(\w+)"\)', read(path)):

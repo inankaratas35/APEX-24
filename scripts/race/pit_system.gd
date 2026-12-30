@@ -67,7 +67,7 @@ func _transition(car: FormulaCarController, cars: Array, u: float, in_lane: bool
 		State.NONE:
 			# Committed means past the start of the barrier on the pit road's side of it.
 			var offset := car.lateral * track.pit_side - track.half_width
-			var need := TrackGenerator.PIT_GAP if u < TrackGenerator.PIT_TAPER + 6.0 else TrackGenerator.PIT_WALL_OFFSET + 0.5
+			var need := TrackGenerator.PIT_COMMIT if u < TrackGenerator.PIT_TAPER + 6.0 else TrackGenerator.PIT_WALL_OFFSET + 0.5
 			if track.pit_wall_range(u) and offset > need and car.vx >= -0.5:
 				if u < box_u(car, cars) - 4.0:
 					car.pit_state = State.ENTRY
