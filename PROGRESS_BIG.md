@@ -41,6 +41,9 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 - 4: scripts/race/race_control.gd (host). Basit modda ceza yok, yalnız bayrak + pist sınırı uyarısı. "Hatalı çıkış": 5 ışık yanıkken gaza yeni basmak (araçlar ışıklar sönene dek yerinde durduğu için böyle tanımlandı). Yeniden başlamada lider çizgiyi geçince herkes için geçiş serbest (gerçekte her araç kendi geçişinden sonra).
 - 4: yolda kalan sürülebilir araç yol kenarına alınır, hurda araç kaldırılır. YZ bayrak için yumuşak fren yapar (sert fren startta zincirleme çarpma yapıyordu).
 
+- 6: mavi bayrak hatası düzeltildi (Aşama 4'ten): yol veren araç bir karede 7 m yana sıçrıyordu; tam yarışta araç başı 2,8-4,1 pit (bir araç 8). Şimdi düz yolda tarafını seçip bekliyor; 4 tam yarışta 1,6-1,8 pit (1-3). race_control_test "blue_flag": 40 noktada temas 3, geçiş 23 (eski: 22 temas).
+- 6: full_race_test fiziği her adımda bir kez ilerletiyor (parçalar gerçek oyundaki gibi uçuyor); tam yarış yaklaşık 35 dk sürer.
+
 ### Tur süreleri (kuru, yapay zekânın en iyi uçan turu; 2026-12-30)
 
 | Pist | Hedef | Zor | Orta (hedef +%3) | Kolay (hedef +%7) |

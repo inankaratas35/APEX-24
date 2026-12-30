@@ -2,6 +2,8 @@ extends Node
 ## A whole Grand Prix distance with 24 cars, run as fast as the machine will go: everyone
 ## gets to the flag, tyres take a stop or two, and nothing piles up as the laps go by.
 ##   godot --headless --path . res://tools/full_race_test.tscn -- [track] [laps] [difficulty]
+## The physics engine gets exactly one step of 1/60 s for every tick of the race, so torn-off
+## parts fly as they do in a game, however fast the machine is.
 
 const DT := 1.0 / 60.0
 
@@ -37,16 +39,53 @@ func _run() -> void:
 
 	var ticks := 0
 	var mark := Time.get_ticks_usec()
+	var skipped := 0                 # physics steps the race did not see: should stay at none
 	var early_cost := 0.0
 	var early_objects := 0
 	var early_memory := 0
 	var late_cost := 0.0
 	var reported := 0
 	var most_pieces := 0
+	var was: Array[int] = []
+	was.resize(race.cars.size())
+	was.fill(PitSystem.State.NONE)
+	var reasons := {}               # why each car came in, so a wrong stop count explains itself
+	var repairs := {}               # which parts were broken at those stops
+	var history: Array = []         # per car, one line a stop
+	var shed_hits := {}             # car -> loose parts run into since its last stop
+	for i in race.cars.size():
+		history.append([])
+	race.track_debris.struck.connect(func(car: FormulaCarController, _slot: int, _closing: float) -> void:
+		shed_hits[car.driver_index] = int(shed_hits.get(car.driver_index, 0)) + 1)
+	# Many short steps of the clock a second, each worth 1/60 s, and never two to a frame.
+	Engine.physics_ticks_per_second = 6000
+	Engine.time_scale = 100.0
+	Engine.max_physics_steps_per_frame = 1
 	var limit := int(total * float(TracksData.TRACKS[track]["lap_time"]) * 2.0 / DT)
 	while director.state != "finished" or not _all_in(director):
 		race.sim_step(DT)
 		ticks += 1
+		for i in race.cars.size():
+			var c: FormulaCarController = race.cars[i]
+			if c.pit_state == PitSystem.State.ENTRY and was[i] != PitSystem.State.ENTRY:
+				var why := "worn" if c.tyres.wear > TireSet.CRITICAL_WEAR else "healthy tyres"
+				if c.damage.needs_repair():
+					why += " + damage"
+					for zone in DamageModel.Zone.values():
+						if c.damage.zones[zone] < 0.55:
+							var part: String = DamageModel.Zone.keys()[zone]
+							repairs[part] = int(repairs.get(part, 0)) + 1
+				reasons[why] = int(reasons.get(why, 0)) + 1
+				var broken: Array = []
+				for zone in DamageModel.Zone.values():
+					if c.damage.zones[zone] < 0.55:
+						broken.append(DamageModel.Zone.keys()[zone])
+				history[i].append("L%d %s %s wear %.2f, %d parts hit" % [director.info[i]["completed"], why, broken, c.tyres.wear, shed_hits.get(c.driver_index, 0)])
+				shed_hits[c.driver_index] = 0
+			was[i] = c.pit_state
+		var frame := Engine.get_physics_frames()
+		await get_tree().physics_frame
+		skipped += Engine.get_physics_frames() - frame - 1
 		if ticks % 3600 == 0:
 			# One minute of racing: how long it took, and what exists now.
 			var cost := (Time.get_ticks_usec() - mark) / 3600.0
@@ -86,6 +125,17 @@ func _run() -> void:
 	if finishers > 0 and total >= 30:
 		var mean := float(stops) / finishers
 		_check(mean >= 0.9 and mean <= 2.6, "%.1f stops a car (between %d and %d)" % [mean, fewest, most])
+	var said := {}
+	for entry: Array in race.control.log:
+		said[entry[0]] = int(said.get(entry[0], 0)) + 1
+	_check(skipped == 0 and is_equal_approx(get_physics_process_delta_time(), DT),
+		"physics kept step with the race (%d extra steps, %.4f s a step)" % [skipped, get_physics_process_delta_time()])
+	print("  pit entries: %s" % [reasons])
+	for i in race.cars.size():
+		if history[i].size() >= 4:
+			print("  car %d came in %d times: %s" % [i, history[i].size(), history[i]])
+	print("  broken at entry: %s" % [repairs])
+	print("  race control: %s" % [said])
 	var objects := int(Performance.get_monitor(Performance.OBJECT_COUNT))
 	var memory := int(Performance.get_monitor(Performance.MEMORY_STATIC))
 	_check(objects < early_objects * 1.15 + 500, "objects %d at lap 3, %d at the end" % [early_objects, objects])

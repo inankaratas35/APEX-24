@@ -87,7 +87,7 @@ func _penalty_seconds() -> float:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only: String = args[0] if args.size() > 0 else ""
-	for scenario: String in ["yellow", "slow_corners", "vsc", "safety_car", "full_ghost", "limits", "off", "track_limits", "collisions", "pit", "finish"]:
+	for scenario: String in ["yellow", "slow_corners", "vsc", "safety_car", "full_ghost", "limits", "off", "track_limits", "collisions", "pit", "finish", "blue_flag"]:
 		if only == "" or only == scenario:
 			print("-- ", scenario)
 			call("_" + scenario)
@@ -354,3 +354,50 @@ func _finish() -> void:
 	c.penalise(leader, 10.0, "pen_collision")
 	_check(_until(func() -> bool: return race.director.info[leader]["finished"], 240.0), "the leader finishes")
 	_check(c.penalty_pending(leader) == 0.0 and absf(race.director.info[leader]["time"] - race.director.info[leader]["raw_time"] - 10.0) < 0.01, "an unserved penalty is added to the time")
+
+## A leader coming up to lap someone, at forty places round the lap: the one being lapped
+## gets out of the way without getting in the way.  Forcing it at every place is harsher
+## than racing, so the bar comes from measurements: with no blue flag nobody is touched
+## but the leader gets by at 4 places; a car that jumped aside regardless touched at 22.
+## Now: touched at 3 (side by side into a braking corner), past at 23.
+func _blue_flag() -> void:
+	_new_race({"difficulty": 1, "safety_car": RaceControl.SafetyCar.OFF}, 4)
+	_sim(12.0)
+	# As in a real race: it is one of the quickest lapping one of the slowest.
+	var slow := 0
+	var fast := 0
+	for i in race.cars.size():
+		slow = i if race.ais[i].pace < race.ais[slow].pace else slow
+		fast = i if race.ais[i].pace > race.ais[fast].pace else fast
+	for i in race.cars.size():
+		if i != slow and i != fast:
+			race.director.retire(i)
+	var a: FormulaCarController = race.cars[slow]
+	var b: FormulaCarController = race.cars[fast]
+	var touched := 0
+	var through := 0
+	var shown := 0
+	var places := 40
+	for k in places:
+		for car: FormulaCarController in [a, b]:
+			car.damage.repair()
+			car.tyres.fit(TireSet.Compound.MEDIUM)
+		var s := t.length * k / places
+		var v := t.line_speed[t.index_at(s)]
+		_put(a, s, t.line[t.index_at(s)], v * 0.85)
+		_put(b, s - 24.0, t.line[t.index_at(s - 24.0)], v * 0.92)
+		race.director.info[slow]["completed"] = 1
+		race.director.info[slow]["prev_s"] = a.s
+		race.director.info[fast]["completed"] = 2
+		race.director.info[fast]["prev_s"] = b.s
+		var before: int = race.touches
+		var seen := [false, false]
+		_sim(25.0, func() -> void:
+			seen[0] = seen[0] or c.blue[slow] != 0
+			seen[1] = seen[1] or fposmod(b.s - a.s + t.length * 0.5, t.length) - t.length * 0.5 > 6.0)
+		shown += 1 if seen[0] else 0
+		through += 1 if seen[1] else 0
+		touched += 1 if race.touches > before else 0
+	_check(shown >= places - 2, "the blue flag comes out (%d of %d)" % [shown, places])
+	_check(touched <= places / 10, "and the two hardly ever touch (%d of %d did)" % [touched, places])
+	_check(through >= places / 2, "the leader gets by (%d of %d within 25 s)" % [through, places])

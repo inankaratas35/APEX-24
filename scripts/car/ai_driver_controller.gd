@@ -4,6 +4,14 @@ extends RefCounted
 
 const PACE := [0.895, 0.97, 1.0]
 const CAUTIOUS_FOR := 25.0       # seconds from the lights in which the pack is given room
+const ALONGSIDE := 7.0            # metres ahead within which a car going past still needs room
+const OVERLAP := 5.5             # and metres behind: one car length
+const YIELD_RATE := 3.0          # m/s across the road when making room to be lapped
+const YIELD_BY := 7.0            # how much slower than the car behind it then goes, m/s
+const BACK_OUT_BY := 12.0        # and by how much when a corner catches them side by side
+const YIELD_PACE := 0.7          # but never less than this share of its own speed
+const CLEAR_AHEAD := 2.5         # seconds of straight road needed before moving over
+const MOVE_WITHIN := 32.0        # metres behind at which the other is let by
 
 var car: FormulaCarController
 var pace := 0.93
@@ -11,6 +19,11 @@ var no_contact := false          # full ghost: nothing to brake for, only room t
 var control: RaceControl         # flags and the Safety Car, obeyed
 var index := 0                   # this car's place in the race's lists
 var _offset := 0.0
+var _lane := 0.0                 # where across the road a car being lapped holds itself
+var _side := 0.0                 # which side it chose
+var _ease := 0.0                 # what is left of that, on the way back to the line
+var _yield_to: FormulaCarController   # the one being let by, while room is being made
+var _backing_out := false        # side by side into a corner
 var _stuck := 0.0
 var hazards: Array = []          # debris lying about: {id, s, lateral}
 var _reaction := 0.25
@@ -63,9 +76,46 @@ func _plan(cars: Array, line_d: float, limit: float, v: float) -> void:
 		elif absf(side) < 3.2:
 			_desired = clampf(car.lateral - signf(side + 0.001) * 1.6, -limit, limit) - line_d
 
-## Under a yellow or behind the Safety Car nobody goes looking for a way past.
+## Under a yellow, behind the Safety Car or while being lapped nobody goes looking for a
+## way past.
 func _held() -> bool:
-	return control != null and control.no_passing(index)
+	return control != null and (control.no_passing(index) or control.blue[index] != 0)
+
+## Being lapped.  Room is made only where there is a straight long enough for the other to
+## get by: this car takes one side, holds that line across the road and lifts.  Otherwise
+## it stays on the racing line, which is where the one behind expects to find it.  Caught
+## side by side by a corner, it backs out.  Returns where across the road to be.
+func _make_way(cars: Array, target_d: float, v: float, dt: float) -> float:
+	_yield_to = null
+	if control != null and control.blue[index] != 0:
+		var other: FormulaCarController = cars[control.lapper[index]]
+		var track := car.track
+		var behind := fposmod(car.s - other.s + track.length * 0.5, track.length) - track.length * 0.5
+		var clear := true
+		var reach := v * CLEAR_AHEAD
+		for k in range(1, int(reach / 10.0) + 1):
+			if absf(track.curvature[track.index_at(car.s + 10.0 * k)]) > 0.004:
+				clear = false
+				break
+		# Side by side means the two bodies overlap, or the other has only just got past.
+		var alongside := behind < OVERLAP and behind > -ALONGSIDE
+		if alongside or (_side != 0.0 and clear) or (clear and behind < MOVE_WITHIN):
+			_yield_to = other
+			_backing_out = alongside and not clear
+			if _side == 0.0:
+				# Away from the car behind if it is already to one side, else off the line.
+				var apart: float = car.lateral - other.lateral
+				_side = signf(apart) if absf(apart) > 1.5 else (-1.0 if target_d > 0.0 else 1.0)
+				_lane = car.lateral
+	if _yield_to != null:
+		var goal := _side * (car.track.half_width - 1.5) if not _backing_out else _lane
+		_lane = move_toward(_lane, goal, dt * YIELD_RATE)
+		_ease = _lane - target_d
+		return _lane
+	# Back to the line, no faster than it left it.
+	_side = 0.0
+	_ease = move_toward(_ease, 0.0, dt * YIELD_RATE)
+	return target_d + _ease
 
 ## Spinning, flying or crawling where it has no business to.
 func _in_trouble(other: FormulaCarController) -> bool:
@@ -76,7 +126,8 @@ func _leave_room(target_d: float) -> float:
 	var track := car.track
 	for other in _nearby:
 		var gap: float = fposmod(other.s - car.s + track.length * 0.5, track.length) - track.length * 0.5
-		if absf(gap) > 5.8 or other.ghost or other.pit_state != PitSystem.State.NONE:
+		# With one car going past another, the room starts a little earlier.
+		if absf(gap) > (ALONGSIDE if _yield_to != null else 5.8) or other.ghost or other.pit_state != PitSystem.State.NONE:
 			continue
 		if other.lateral > car.lateral:
 			target_d = minf(target_d, other.lateral - 3.0)
@@ -169,11 +220,7 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 			follow_speed = minf(follow_speed, sqrt(ahead * ahead + 2.0 * (8.0 if early else 11.0) * room) - (2.0 if gap < keep else 0.0))
 
 	_offset = move_toward(_offset, _desired, dt * 4.5)
-	var target_d := clampf(_leave_room(line_d + _offset), -limit, limit)
-	var blue := control != null and control.blue[index] != 0
-	if blue:
-		# Off the line, to the side that is free, and let them by.
-		target_d = clampf(line_d + (-3.5 if line_d > 0.0 else 3.5), -limit, limit)
+	var target_d := clampf(_leave_room(_make_way(cars, line_d + _offset, v, dt)), -limit, limit)
 	if no_contact:
 		# Each keeps a line of its own, so the field does not drive as one car.
 		target_d = clampf(target_d + (fposmod(car.driver_index * 0.618034, 1.0) - 0.5) * 2.6, -limit, limit)
@@ -221,8 +268,11 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		var cap := minf(control.speed_cap(index, car.s), control.queue_speed(index))
 		flagged = cap < want
 		want = minf(want, cap)
-	if blue:
-		want *= 0.88
+	if _yield_to != null:
+		var theirs := _yield_to.speed() - (BACK_OUT_BY if _backing_out else YIELD_BY)
+		var lifted := minf(want, maxf(theirs, want * YIELD_PACE))
+		flagged = flagged or lifted < want
+		want = lifted
 	if pit_distance >= 0.0:
 		want = minf(want, sqrt(TrackGenerator.PIT_SPEED * TrackGenerator.PIT_SPEED + 2.0 * 8.0 * pit_distance))
 	if absf(car.lateral) > track.half_width and pit_distance < 0.0:

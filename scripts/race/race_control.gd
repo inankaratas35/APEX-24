@@ -13,6 +13,7 @@ enum Rules { OFF, SIMPLE, FULL }
 const SETTLE := 8.0              # the start is never policed
 const SLOW := 12.0               # m/s: slower than this on the circuit is in trouble
 const SPIN_HOLD := 0.3           # seconds in trouble before the flag comes out
+const BLUE_CLEAR := 8.0          # metres a lapping car must be ahead before the blue goes
 const CLEAR_HOLD := 2.0          # seconds of nothing before it goes away
 const STUCK_VSC := 4.0           # a car standing on the road this long
 const CLEAR_STRANDED := 7.0      # marshals have it away after this, once the field is slowed
@@ -59,6 +60,7 @@ var safety_car := Pace.new()
 var log: Array = []                  # [key, car], for the tests
 var delta := PackedFloat32Array()    # VSC: seconds ahead (+) or behind (-) of the target
 var blue := PackedByteArray()        # being lapped: get out of the way
+var lapper := PackedInt32Array()     # host: by whom, while the flag is out
 
 var _phase_time := 0.0
 var _sc_used := 0
@@ -89,6 +91,7 @@ func setup(generator: TrackGenerator, race_director: RaceDirector, car_list: Arr
 	var n := cars.size()
 	delta.resize(n)
 	blue.resize(n)
+	lapper.resize(n)
 	_warnings.resize(n)
 	_strikes.resize(n)
 	_pending.resize(n)
@@ -699,9 +702,11 @@ func _watch_blue() -> void:
 			for k in cars.size():
 				if k == i or not _running(k):
 					continue
+				# Until the one lapping is clean past, not just level.
 				var back := fposmod(cars[i].s - cars[k].s, track.length)
-				if back < 45.0 and director.progress(k) - director.progress(i) > track.length * 0.6:
+				if (back < 45.0 or back > track.length - BLUE_CLEAR) and director.progress(k) - director.progress(i) > track.length * 0.6:
 					shown = 1
+					lapper[i] = k
 					break
 		if shown == 1 and blue[i] == 0:
 			_say("flag_blue", i)
