@@ -8,7 +8,8 @@ signal lap_completed(car_index: int, lap_time: float)
 signal car_finished(car_index: int)
 signal car_retired(car_index: int)
 
-const FINISH_GRACE := 45.0
+const FINISH_GRACE := 45.0       # seconds the race stays open after the winner, at least
+const FINISH_GRACE_LAPS := 1.5   # and in laps at the winner's pace: all get to finish theirs
 
 var track: TrackGenerator
 var cars: Array = []
@@ -168,9 +169,8 @@ func should_close() -> bool:
 		return true
 	if winner_time < 0.0:
 		return false
-	if race_time - winner_time > FINISH_GRACE:
-		return true
-	return false
+	var lap := winner_time / maxi(total_laps, 1)
+	return race_time - winner_time > maxf(FINISH_GRACE, lap * FINISH_GRACE_LAPS)
 
 func results() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []

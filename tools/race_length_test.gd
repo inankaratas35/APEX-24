@@ -16,6 +16,7 @@ func _ready() -> void:
 func _run() -> void:
 	_laps()
 	_tyres()
+	_flag()
 	await _screen()
 	print("race_length_test: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
@@ -63,6 +64,20 @@ func _tyres() -> void:
 		var hard := _life(0, laps, TireSet.Compound.HARD)
 		_check(soft >= laps * 0.85 and soft <= laps * 1.3, "%d laps: softs only just last (%.1f laps)" % [laps, soft])
 		_check(hard > laps * 1.8, "%d laps: hards last easily (%.1f laps)" % [laps, hard])
+
+## After the winner is home, everyone still running gets to finish the lap they are on,
+## however long the lap is and however slowly they are driving it in the wet.
+func _flag() -> void:
+	for track in TracksData.TRACKS.size():
+		var lap: float = TracksData.TRACKS[track]["lap_time"]
+		var director := RaceDirector.new()
+		director.info = [{"finished": true, "dnf": false}, {"finished": false, "dnf": false}]
+		director.total_laps = 3
+		director.winner_time = lap * 3.0
+		director.race_time = lap * 4.25
+		var waits := not director.should_close()
+		director.race_time = lap * 5.2
+		_check(waits and director.should_close(), "%s: a car a lap time and a quarter behind still finishes, and the race does end" % TracksData.TRACKS[track]["id"])
 
 ## The setup rows, as solo and the lobby build them.
 func _screen() -> void:

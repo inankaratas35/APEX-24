@@ -55,7 +55,8 @@ func _setup() -> void:
 
 func _physics_process(delta: float) -> void:
 	_time += delta
-	if _time > 320.0:
+	# The race stays open for a lap and a half after the winner, so this is generous.
+	if _time > 520.0:
 		_finish(false, "timeout")
 		return
 	var scene := get_tree().current_scene
