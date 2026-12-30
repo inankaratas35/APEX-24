@@ -144,6 +144,7 @@ godot --headless --path . res://tools/reset_test.tscn              # holding to 
 godot --headless --path . res://tools/full_ghost_test.tscn         # no contact at all for five laps
 godot --headless --path . res://tools/race_control_test.tscn       # flags, Safety Car, limits, penalties
 godot --headless --path . res://tools/riviera_test.tscn            # Monte Azur: harbour, town, tunnel, AI in the narrow streets
+godot --headless --path . res://tools/surroundings_test.tscn       # the other nine circuits' horizons and landmarks
 godot --headless --path . res://tools/address_test.tscn            # which address the room hands out
 godot --headless --path . res://tools/handling_test.tscn           # real keyboard and gamepad events
 godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends

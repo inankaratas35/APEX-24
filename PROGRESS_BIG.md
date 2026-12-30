@@ -17,10 +17,10 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 - [x] 2.  Gerçek boyutta pistler (f1-circuits, MIT), tur sayıları ve süreleri (track, laptime 30/30, race_length, full_race, load ≤11 sn)
 - [x] 3.  Gerçekçi araç modeli (tools/f1car/, model_test, 4 inceleme turu; ~280k/30k/9k/3k üçgen)
 - [x] 4.  Yarış kontrolü (race_control_test, net_test ağda SC, net_full)
-- [ ] 5.  Monte Azur çevresi (sonra diğer 9 pist)
+- [x] 5.  Monte Azur çevresi ve diğer 9 pist
   - [x] Monte Azur: scripts/track/riviera.gd (liman, yatlar, yamaç şehri, kumarhane, havuz, tünel, yankı, göz alışması), riviera_test
   - Düzeltildi: firkete virajındaki normal yavaşlık sarı bayrak çıkarıyordu (3 turda 23 kez)
-  - [ ] Diğer 9 pist: scripts/track/landscape.gd, surroundings_test
+  - [x] Diğer 9 pist: scripts/track/landscape.gd (ufuk halkası + bölgeye özgü yapılar), surroundings_test
   - Not: bu makinede bench aynı kodda 60-120 FPS oynuyor; FPS tablosu birkaç ölçümle yazılacak
 - [ ] 6.  Son kontrol, docs/big, FPS tablosu, VERSION 0.5.0, MORNING_REPORT_BIG.md (en son)
 

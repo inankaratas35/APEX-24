@@ -20,6 +20,7 @@ var forest := Forest.new()
 var trackside := Trackside.new()
 var crowd := Crowd.new()
 var riviera: Riviera                              # Monte Azur's own surroundings
+var landscape: Landscape                          # everywhere else's
 var fence_points := PackedVector3Array()
 var _ground_noise := FastNoiseLite.new()
 
@@ -33,12 +34,19 @@ func build(track: TrackGenerator) -> void:
 		riviera.t = t
 		riviera._noise.seed = 7
 		riviera._noise.frequency = 0.004
+	else:
+		landscape = Landscape.new()
+		landscape.plan(t)
 	_build_terrain()
 	# Stands and trackside first: the trees keep off them.
 	add_child(trackside)
 	add_child(crowd)
 	trackside.build(t, ground_height)
 	_build_grandstands()
+	# Before the woods, which keep off whatever it builds.
+	if landscape != null:
+		add_child(landscape)
+		landscape.build(t, ground_height, trackside, crowd, _ground_color())
 	add_child(forest)
 	_build_vegetation()
 	_build_fences_and_poles()
@@ -117,6 +125,9 @@ func ground_height(x: float, z: float) -> float:
 				nearest = d
 				near_base = t.pos[i].y
 		return riviera.height(x, z, near_base, sqrt(nearest))
+	if landscape != null and closest > t.half_width + 30.0 and landscape.wet(x, z):
+		# The bay, or the lake's bed.
+		return -6.0 if city else landscape.lake_level() - 2.0
 	if lowest < INF:
 		# Elevated city highway stands on pillars instead of an embankment.
 		if city and lowest > 4.0:
@@ -359,7 +370,7 @@ func _plant_spot(area: AABB, clear: float, big: bool) -> Variant:
 		return null
 	if t.data["biome"] == "coast" and z < t.bounds.position.z - 40.0:
 		return null
-	if trackside.blocked(x, z):
+	if trackside.blocked(x, z) or (landscape != null and landscape.wet(x, z)):
 		return null
 	return Vector3(x, ground_height(x, z) - 0.1, z)
 
@@ -564,6 +575,10 @@ func _buildings(count_wanted: int, footprint: Vector2, heights: Vector2, palette
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
 	var mat := _vertex_material(0.35 if neon > 0.0 else 0.85)
+	if neon > 0.0:
+		# A city's own glow: without it a tower at night is only its window bands.
+		mat.emission_enabled = true
+		mat.emission = Color(0.045, 0.06, 0.12)
 	box.material = mat
 	var band := BoxMesh.new()
 	band.size = Vector3.ONE
@@ -585,7 +600,8 @@ func _buildings(count_wanted: int, footprint: Vector2, heights: Vector2, palette
 		var w := _rng.randf_range(footprint.x, footprint.y)
 		var h := _rng.randf_range(heights.x, heights.y)
 		var need := t.half_width + 6.0 + w
-		if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 9.0 + w):
+		if t.clearance(Vector3(x, 0, z), need) < need or t.near_pit(Vector3(x, 0, z), 9.0 + w) \
+				or (landscape != null and (landscape.wet(x, z) or trackside.blocked(x, z))):
 			continue
 		var gy := ground_height(x, z)
 		walls.append(Transform3D(Basis().scaled(Vector3(w, h, w)), Vector3(x, gy + h * 0.5, z)))
