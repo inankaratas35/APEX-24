@@ -97,6 +97,8 @@ const S := {
 	"wrong_way": ["TERS YÖN", "WRONG WAY"],
 	"final_lap": ["SON TUR", "FINAL LAP"],
 	"drs_ready": ["DRS HAZIR", "DRS READY"],
+	"ers_deploy": ["HARCANIYOR", "DEPLOYING"],
+	"ers_charge": ["DOLUYOR", "CHARGING"],
 	"controls": ["KLAVYE: W/S gaz-fren · A/D direksiyon · SPACE DRS · SHIFT ERS · C kamera · X arkaya bak · T zaman kulesi · R (basılı tut) piste dön · ESC menü\nPİT: B BOX BOX · P strateji paneli · Q/E lastik · V hasar onarımı · L hız sınırlayıcı\nGAMEPAD: RT/LT gaz-fren · sol çubuk direksiyon · A DRS · B ERS · X kamera · Y BOX BOX · LB arkaya bak · RB strateji paneli · D-pad yarış menüsü (↕ satır, ↔ değer) · D-pad ↑ basılı tut: piste dön · START menü", "KEYBOARD: W/S throttle-brake · A/D steer · SPACE DRS · SHIFT ERS · C camera · X look back · T timing tower · R (hold) reset · ESC menu\nPIT: B BOX BOX · P strategy panel · Q/E tyre · V damage repair · L speed limiter\nGAMEPAD: RT/LT throttle-brake · left stick steer · A DRS · B ERS · X camera · Y BOX BOX · LB look back · RB strategy panel · D-pad race menu (↕ row, ↔ value) · hold D-pad ↑ to reset · START menu"],
 	"damage_system": ["Hasar Sistemi", "Damage"],
 	"damage_visual": ["Görsel", "Visual"],

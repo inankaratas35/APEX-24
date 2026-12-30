@@ -205,7 +205,7 @@ func visible_rects() -> Dictionary:
 			var height: float = card.size.y
 			if card == _alert:
 				height = 40.0 if not _alert.current().contains("\n") else 60.0
-			out[name] = Rect2(card.home * _root.scale.x, Vector2(card.size.x, height) * _root.scale.x)
+			out[name] = Rect2(card.home * _root.scale.x, Vector2(card.size.x, height) * card.scale * _root.scale.x)
 	for entry in [["map", _map], ["mirror", mirror], ["lights", _lights], ["flag", _flag]]:
 		var control: Control = entry[1]
 		if control.visible:
@@ -239,7 +239,10 @@ func _place(screen: Vector2) -> void:
 	_map.position = Vector2(w - _map.size.x - EDGE, 12)
 	_damage.home = Vector2(w - _damage.size.x - EDGE, 204)
 	_tyre.home = Vector2(w - _tyre.size.x - EDGE, 444)
-	_speed.home = Vector2((w - _speed.size.x) * 0.5, h - _speed.size.y - 6.0)
+	# The dial gives up size before it gives up the view of the road on a small, large-HUD screen.
+	var fit := minf(1.0, (h * 0.205) / SpeedCluster.SIZE.y)
+	_speed.scale = Vector2.ONE * fit
+	_speed.home = Vector2((w - _speed.size.x * fit) * 0.5, h - _speed.size.y * fit - 6.0)
 	_pit.home = Vector2(w - _pit.size.x - EDGE, h - _pit.size.y - EDGE)
 	mirror.place(w, MIRROR_TOP, _root.scale.x)
 	# Messages hang just under the glass; without it they keep their old place.
@@ -247,6 +250,8 @@ func _place(screen: Vector2) -> void:
 	_lights.size = Vector2(346, 58)
 	_lights.position = Vector2((w - 346.0) * 0.5, under_mirror)
 	_ring.position = Vector2((w - _ring.size.x) * 0.5, h * 0.52)
+	# Narrow enough to stay between the corner cards.
+	_alert.size.x = minf(440.0, w - 2.0 * (EDGE + _position.size.x + 8.0))
 	_alert.home = Vector2((w - _alert.size.x) * 0.5, _lights.position.y + 72.0 if _lights.visible else under_mirror)
 	_flag.position = Vector2((w - _flag.size.x) * 0.5, _alert.home.y + 66.0)
 

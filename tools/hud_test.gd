@@ -229,6 +229,65 @@ func _run() -> void:
 	_layout(Vector2(1600, 900), "large HUD")
 	Settings.hud_scale = 1.0
 
+	# --- the gauge ---
+	var dial: SpeedCluster = hud._speed
+	car.gear = 4
+	car.rpm = 12000.0
+	car.vx = 50.0
+	car.throttle = 0.7
+	car.brake = 0.0
+	car.ers = 0.8
+	car.ers_active = false
+	car.drs_open = false
+	car.drs_broken = false
+	car.speed_limit = 0.0
+	dial.refresh(DT, false)
+	_check(dial.gear == "4" and dial.speed == 180 and is_equal_approx(dial.throttle, 0.7) and dial.brake == 0.0, "gear, speed and both pedals")
+	_check(dial.ers_state == "idle" and dial.drs_state == "off" and not dial.limiter and not dial.shift_now, "nothing lit on a quiet straight")
+	car.ers_active = true
+	dial.refresh(DT, true)
+	_check(dial.ers_state == "deploy" and dial.drs_state == "ready", "spending the store, DRS on offer")
+	car.ers_active = false
+	car.brake = 0.9
+	car.throttle = 0.0
+	dial.refresh(DT, false)
+	_check(dial.ers_state == "charge" and is_equal_approx(dial.brake, 0.9), "braking fills it")
+	car.drs_open = true
+	car.drs_broken = false
+	dial.refresh(DT, true)
+	_check(dial.drs_state == "open", "DRS open")
+	car.drs_open = false
+	car.drs_broken = true
+	dial.refresh(DT, true)
+	_check(dial.drs_state == "off", "a broken DRS is never on offer")
+	car.drs_broken = false
+	car.speed_limit = TrackGenerator.PIT_SPEED
+	dial.refresh(DT, false)
+	_check(dial.limiter, "the pit limiter shows")
+	car.speed_limit = 0.0
+	car.rpm = 14450.0
+	dial.refresh(DT, false)
+	_check(dial.shift_now, "and the change-up warning near the top of the revs")
+	var before := dial.digit_positions()
+	car.vx = 20.0
+	dial.refresh(DT, false)
+	_check(before.size() == 3 and before == dial.digit_positions(), "digits keep their places as the speed changes")
+	car.brake = 0.0
+	car.vx = 0.0
+	# Room for it on every screen, at the largest HUD too, with every card out.
+	Settings.hud_mode = Settings.Hud.FULL
+	_damage(DamageModel.Zone.FRONT_WING_L, 0.5)
+	for scale_: float in [1.0, 1.3]:
+		Settings.hud_scale = scale_
+		for screen: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080), Vector2(2560, 1440), Vector2(3440, 1440)]:
+			_layout(screen, "gauge at %d%%" % int(scale_ * 100.0))
+	Settings.hud_scale = 1.0
+	Settings.hud_mode = Settings.Hud.SIMPLE
+	car.damage.repair()
+	car.damage.changed.emit(0.0)
+	hud.fit(Vector2(1600, 900))
+	_wait(5.0)
+
 	# --- shake ---
 	_wait(1.0)
 	_damage(DamageModel.Zone.SIDEPOD_R, 0.5)

@@ -9,6 +9,7 @@ extends Node
 ## safety: the Safety Car just ahead, its lamps lit, and a flag board beside the road.
 ## tour: the driver's view at ten places round the lap, the road cleared.
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
+## gauge: the dial in each of its states on its own, over dark and light ground.
 ## mirror: two cars close behind, one to the left and one to the right, seen with the HUD.
 ## HUD_SIZE as for the hud shot.
 ## lap: the computer drives one flat-out lap alone; twelve T-cam views go on one sheet and
@@ -87,6 +88,50 @@ func _custom() -> void:
 	print("saved custom_patterns")
 
 ## The race screen in the states that matter, from the T-cam and the chase camera.
+func _gauge() -> void:
+	DisplayServer.window_set_size(Vector2i(1600, 900))
+	var back := ColorRect.new()
+	back.color = Color(0.09, 0.1, 0.13)
+	back.size = Vector2(800, 900)
+	add_child(back)
+	var day := ColorRect.new()
+	day.color = Color(0.72, 0.76, 0.8)
+	day.position = Vector2(800, 0)
+	day.size = Vector2(800, 900)
+	add_child(day)
+	var car := FormulaCarController.new()
+	# gear, rpm, vx, throttle, brake, ers, spending, DRS zone, DRS open, limit
+	var states := [
+		[1, 6000.0, 0.0, 0.0, 0.0, 1.0, false, false, false, 0.0],
+		[4, 12400.0, 52.0, 1.0, 0.0, 0.62, true, false, false, 0.0],
+		[7, 14600.0, 86.0, 1.0, 0.0, 0.33, false, true, false, 0.0],
+		[8, 13500.0, 93.0, 1.0, 0.0, 0.18, false, true, true, 0.0],
+		[3, 9000.0, 40.0, 0.0, 0.85, 0.44, false, false, false, 0.0],
+		[2, 11000.0, 22.2, 0.35, 0.0, 0.9, false, false, false, 22.2]]
+	for i in states.size():
+		var s: Array = states[i]
+		car.gear = s[0]
+		car.rpm = s[1]
+		car.vx = s[2]
+		car.throttle = s[3]
+		car.brake = s[4]
+		car.ers = s[5]
+		car.ers_active = s[6]
+		car.drs_open = s[8]
+		car.speed_limit = s[9]
+		var dial := SpeedCluster.new()
+		dial.setup(car)
+		dial.accent = Color(0.9, 0.2, 0.16)
+		add_child(dial)
+		dial.wanted = true
+		dial.home = Vector2(70 + 700 * (i % 2), 60 + 280 * (i / 2))
+		dial.scale = Vector2.ONE * 1.5
+		for k in 20:
+			dial.refresh(0.05, s[7])
+	await _frames(4)
+	await _capture("gauge_states")
+	car.free()
+
 func _hud(weather: String) -> void:
 	Settings.use_default_assists()
 	var wanted := OS.get_environment("HUD_SIZE")
@@ -201,6 +246,10 @@ func _run(track: int, weather: String) -> void:
 		return
 	if shot == "hud":
 		await _hud(weather)
+		get_tree().quit()
+		return
+	if shot == "gauge":
+		await _gauge()
 		get_tree().quit()
 		return
 	if shot == "custom":
