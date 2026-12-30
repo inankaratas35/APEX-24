@@ -283,7 +283,7 @@ func _build_start_gantry() -> void:
 		mi.position = centre + basis * Vector3(x, 5.9, 0.32)
 		add_child(mi)
 		t.start_lamps.append(lamp)
-	var sponsors := ["VELOCE OIL", "PETRONIX", "ZAP ENERGY", "CHROMA"]
+	var sponsors := ["VELOCE OIL", "LUMEN FUELS", "ZAP ENERGY", "CHROMA"]
 	for k in 4:
 		# Nudged along when it would stand on another stretch of the lap that passes close by.
 		for nudge: float in [0.0, 25.0, -25.0, 50.0, -50.0, 75.0, -75.0, 100.0, -100.0]:

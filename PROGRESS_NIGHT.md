@@ -4,7 +4,7 @@ Dal: `night` (`big-world` üstünden). Birleştirme, etiket, yayın YOK.
 Başlangıç: 2026-12-31 01:22. Bitiriş en geç 09:00'da başlar.
 
 ## Kaldığın yer
-Bölüm 1-3 bitti, bölüm 4 (uydurma adlar) üzerinde.
+Bölüm 1-4 bitti, bölüm 5 (pilot modeli) üzerinde.
 
 ## Temel FPS (bölüm 1'den önce)
 `tools/bench.tscn -- 2,3 1 sunny` (Monte Azur, 24 araç, 1600x900, RTX 3070 Laptop), 3 koşu:
@@ -15,7 +15,7 @@ Bölüm 1-3 bitti, bölüm 4 (uydurma adlar) üzerinde.
 - [x] 1. Çitler yola taşıyor (clearance_test 10 pist 0 ihlal; 10 pistte YZ turu 0 bariyer teması)
 - [x] 2. Dikiz aynası (viraj uyarısı kalktı; hud_test; FPS Orta ~118 / Yüksek ~99)
 - [x] 3. Hız göstergesi
-- [ ] 4. Uydurma pilot ve takım adları
+- [x] 4. Uydurma pilot ve takım adları
 - [ ] 5. Gerçekçi pilot
 - [ ] 6. Monte Azur binaları
 - [ ] 7. Kendi zekânla geliştir
@@ -31,3 +31,4 @@ Bölüm 1-3 bitti, bölüm 4 (uydurma adlar) üzerinde.
 - 2: Ayna kamerası arka kanadın hemen arkasında: kendi araç görüntüye hiç girmiyor. 30 Hz, FXAA, glow/SSR/SSAO/SDFGI kapalı, 260 m görüş.
 - 2: "Pit menüsü açık" = düğmeyle açılmış ya da az önce değiştirilmiş; yalnız pit isteği verilmişken (kart köşede dururken) ayna kalır.
 - 3: Ortada yuvarlak kadran (vites, 3 sabit hane hız, devir yayı), dışında fren/gaz yayları, solda ERS, sağda DRS ve pit sınırlayıcı. Küçük ekranda büyük HUD ölçeğinde kadran biraz küçülür ki yolu kapatmasın.
+- 4: 24 pilot, 12 takım, sponsorlar, numara ve renkler baştan uyduruldu; iç kimlikler aynı kaldı. PETRONIX (gerçek marka parodisi) reklam panosu da değişti. custom_test'teki sabit 44 numarası artık roster'dan okunuyor.

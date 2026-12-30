@@ -68,9 +68,9 @@ func _run() -> void:
 	var paint: ShaderMaterial = visual._paint
 	_check(paint.get_shader_parameter("pattern") == 4 and paint.get_shader_parameter("finish") == 3 and paint.get_shader_parameter("primary") == Color(0, 0.5, 1), "the car wears the pattern, finish and colours")
 	var texts := visual.find_children("*", "Label3D", true, false).map(func(n: Node) -> String: return (n as Label3D).text)
-	_check(texts.has("7") and texts.has("ZZT") and not texts.has("44") and visual.number_shown() == 7, "with its number and tag")
+	_check(texts.has("7") and texts.has("ZZT") and not texts.has(str(RosterData.driver(0)["number"])) and visual.number_shown() == 7, "with its number and tag")
 	visual.setup(0)
-	_check(visual.number_shown() == 44 and visual._paint.get_shader_parameter("pattern") == null, "no design means the team's paint")
+	_check(visual.number_shown() == int(RosterData.driver(0)["number"]) and visual._paint.get_shader_parameter("pattern") == null, "no design means the team's paint")
 	visual.queue_free()
 
 	await _distant()

@@ -1,9 +1,9 @@
 # APEX 24
 
-A parody Formula racing game built with **Godot 4.3** (Forward+ / Vulkan). 12 teams, 24 drivers,
+A Formula racing game built with **Godot 4.3** (Forward+ / Vulkan). 12 teams, 24 drivers,
 10 circuits laid out at real size, solo races against AI and 24-player multiplayer. Turkish (default) and English.
 
-All teams, drivers, sponsors and tracks are parodies or inventions. This project is not affiliated with,
+All teams, drivers, sponsors and tracks are invented. This project is not affiliated with,
 endorsed by or connected to Formula 1, the FIA, any real team, driver or sponsor.
 
 ## İndir ve oyna / Download
