@@ -37,12 +37,14 @@ func _spot(s: float, side: float) -> Variant:
 	var corner := absf(t.curvature[i]) > 0.0045
 	if corner and t.curvature[i] * side > 0.0:
 		return null                                   # gravel trap
-	var inner := t.half_width + (TrackGenerator.KERB if corner else 0.0) + 0.15
+	# Clear of the kerb, whether or not this stretch has one.
+	var inner := maxf(t.half(i), t.half(t.index_at(s + 3.0))) + TrackGenerator.KERB + 0.4
 	var room: float = (t.wall_left[i] if side < 0.0 else t.wall_right[i]) - 0.3 - inner
 	if room < 0.4:
 		return null
 	var at := t.point_at(s, side * (inner + pow(_rng.randf(), 1.6) * minf(room, BAND)))
-	if t.clearance(at, t.half_width + 2.0) < t.half_width + 0.2:
+	# A tuft is 0.2 m across: nothing of it on any stretch's road or kerb.
+	if t.clearance(at, t.half_width + TrackGenerator.KERB + 1.0) < t.half_width + TrackGenerator.KERB + 0.35:
 		return null                                   # another part of the lap runs here
 	return at - Vector3.UP * 0.03
 

@@ -211,7 +211,7 @@ func _build_markings() -> void:
 		var s: float = zone[0]
 		var yaw := t.yaw_at(s)
 		var side := -t.pit_side if _in_pit_zone(s, t.pit_side) else 1.0
-		var at := t.point_at(s, side * (t.half_at(s) + 1.6))
+		var at := t.point_at(s, side * (t.half_at(s) + TrackGenerator.KERB + 0.9))
 		_box(at + Vector3.UP * 1.6, Vector3(1.6, 0.7, 0.1), yaw, green)
 		_text("DRS", at + Vector3.UP * 1.6 + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.07), yaw, 0.004, Color.BLACK)
 	# Checkpoint posts.
@@ -221,7 +221,7 @@ func _build_markings() -> void:
 		for side in [-1.0, 1.0]:
 			if not _in_pit_zone(s, side):
 				var wall: float = (t.wall_left if side < 0.0 else t.wall_right)[t.index_at(s)]
-				_box(t.point_at(s, side * (wall - 0.3)) + Vector3.UP * 0.5, Vector3(0.12, 1.0, 0.12), t.yaw_at(s), post, false)
+				_box(t.point_at(s, side * (wall + 0.2)) + Vector3.UP * 0.5, Vector3(0.12, 1.0, 0.12), t.yaw_at(s), post, false)
 
 func _gantry(s: float, title: String, color: Color) -> Vector3:
 	var yaw := t.yaw_at(s)
@@ -239,6 +239,27 @@ func _gantry(s: float, title: String, color: Color) -> Vector3:
 	_box(centre + basis * Vector3(middle, 7.2, 0), Vector3(spans[-1.0] + spans[1.0] + 0.4, 1.3, 0.5), yaw, flat_material(color, 0.6))
 	_text(title, centre + Vector3.UP * 7.2 + basis * Vector3(0, 0, 0.27), yaw, 0.0075, Color.WHITE)
 	return centre
+
+## True when neither the legs nor the beam of a gantry at s reach over some other stretch.
+func _gantry_fits(s: float) -> bool:
+	var at_i := t.index_at(s)
+	var basis := Basis(Vector3.UP, t.yaw_at(s))
+	var centre := t.point_at(s)
+	var left: float = t.wall_left[at_i] + 1.0
+	var right: float = t.wall_right[at_i] + 1.0
+	if t.pit_u(s) < TrackGenerator.PIT_LENGTH:
+		var span := t.half_width + TrackGenerator.PIT_OUTER_OFFSET + 1.2
+		if t.pit_side < 0.0:
+			left = span
+		else:
+			right = span
+	var x := -left
+	while x <= right:
+		# Legs and beam reach a little over 7 m up.
+		if t.over_another_stretch(centre + basis * Vector3(x, 0, 0), at_i, 0.6, 8.0):
+			return false
+		x += 1.0
+	return true
 
 func _build_start_gantry() -> void:
 	var yaw := t.yaw_at(0.0)
@@ -264,9 +285,12 @@ func _build_start_gantry() -> void:
 		t.start_lamps.append(lamp)
 	var sponsors := ["VELOCE OIL", "PETRONIX", "ZAP ENERGY", "CHROMA"]
 	for k in 4:
-		var s := t.length * (0.2 + 0.2 * k)
-		if not t.in_tunnel(s):
-			_gantry(s, sponsors[k], Color.from_hsv(0.13 + 0.22 * k, 0.8, 0.35))
+		# Nudged along when it would stand on another stretch of the lap that passes close by.
+		for nudge: float in [0.0, 25.0, -25.0, 50.0, -50.0, 75.0, -75.0, 100.0, -100.0]:
+			var s := fposmod(t.length * (0.2 + 0.2 * k) + nudge, t.length)
+			if not t.in_tunnel(s) and _gantry_fits(s):
+				_gantry(s, sponsors[k], Color.from_hsv(0.13 + 0.22 * k, 0.8, 0.35))
+				break
 
 ## True when a trackside object at `lat` beside arc length s would stand in the pit lane
 ## or in front of its mouth.
@@ -371,7 +395,7 @@ func _build_pit_lane() -> void:
 		var next := minf(u + 3.0, lane_end)
 		var a := t.pit_s(u)
 		var b := t.pit_s(next)
-		for side in [wall - 0.16, wall + 0.16]:
+		for side in [wall - TrackGenerator.PIT_WALL_HALF, wall + TrackGenerator.PIT_WALL_HALF]:
 			var p0 := _pit_point(a, side, 0.0)
 			var p1 := _pit_point(b, side, 0.0)
 			var outward := (p0 - _pit_point(a, wall, 0.0)).normalized()
@@ -387,8 +411,8 @@ func _build_pit_lane() -> void:
 	var nose := t.pit_s(taper)
 	var nose_yaw := t.yaw_at(nose)
 	for k2 in 4:
-		_box(_pit_point(t.pit_s(taper - 1.4 + k2 * 0.5), wall, 0.45), Vector3(0.9, 0.9, 0.48), nose_yaw, red if k2 % 2 == 0 else white)
-	_pit_board(taper + 0.4, wall, "PIT ▸" if t.pit_side > 0.0 else "◂ PIT", Color(1.0, 0.75, 0.05), Color.BLACK, roof, 1.9)
+		_box(_pit_point(t.pit_s(taper - 1.4 + k2 * 0.5), wall, 0.45), Vector3(0.55, 0.9, 0.48), nose_yaw, red if k2 % 2 == 0 else white)
+	_pit_board(taper + 0.4, TrackGenerator.KERB + 0.95, "PIT ▸" if t.pit_side > 0.0 else "◂ PIT", Color(1.0, 0.75, 0.05), Color.BLACK, roof, 1.15)
 	_pit_board(TrackGenerator.PIT_LIMIT, TrackGenerator.PIT_OUTER_OFFSET - 0.9, "80", Color(0.92, 0.92, 0.95), Color(0.8, 0.0, 0.0), roof)
 	_pit_board(lane_end, TrackGenerator.PIT_OUTER_OFFSET - 0.9, "PIT END", Color(0.92, 0.92, 0.95), Color(0.8, 0.0, 0.0), roof)
 
@@ -413,4 +437,7 @@ func _build_pit_lane() -> void:
 			_text(String(team["name"]).to_upper(), garage + face * 1.03 + Vector3.UP * 3.3, yaw - PI * 0.5 * t.pit_side, 0.005, Color.WHITE)
 		# Elevated sections need a deck under the lane and garage.
 		if t.pos[t.index_at(s)].y > 3.0:
-			_box(_pit_point(s, 7.0, -0.45), Vector3(14.0, 0.6, TrackGenerator.PIT_BOX_SPACING + 0.4), yaw, roof, false)
+			# Flat, so it goes under the lower edge of a banked road, and starts clear of the kerb.
+			var deck := _pit_point(s, 7.75, 0.0)
+			deck.y = minf(_pit_point(s, 1.5, 0.0).y, _pit_point(s, 14.0, 0.0).y) - 0.4
+			_box(deck, Vector3(12.5, 0.6, TrackGenerator.PIT_BOX_SPACING + 0.4), yaw, roof, false)

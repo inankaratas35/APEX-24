@@ -9,6 +9,11 @@ const TOP_SPEED := 105.0        # m/s
 const LINE_INSET := 1.2          # the racing line's distance from the road edge
 const STREET_INSET := 1.7        # more between walls
 const KERB := 1.2
+const WALL_MIN := KERB + 0.15   # the barrier never stands on a kerb
+const WALL_SLOPE := 0.2         # metres in or out per metre of road: no sudden jogs
+const NARROW_EASE := 110.0      # metres over which the road narrows and widens again
+const NARROWEST := 10.0         # still two cars abreast with room to race
+const PIT_WALL_HALF := 0.16     # half the pit wall's thickness
 const GRAVEL_FROM := 4.5       # metres of tarmac between the road and a gravel trap
 const CHECKPOINT_SPACING := 150.0
 const HASH_CELL := 24.0
@@ -111,9 +116,9 @@ func _compute_widths() -> void:
 	for zone: Array in data.get("narrow", []):
 		for i in count:
 			var at := i * step
-			# Eased in and out over 30 m.
-			var inside := minf(smoothstep(float(zone[0]) - 30.0, zone[0], at), 1.0 - smoothstep(zone[1], float(zone[1]) + 30.0, at))
-			width_half[i] = minf(width_half[i], lerpf(half_width, float(zone[2]) * 0.5, inside))
+			# Eased in and out far enough that the walls never seem to step into the road.
+			var inside := minf(smoothstep(float(zone[0]) - NARROW_EASE, zone[0], at), 1.0 - smoothstep(zone[1], float(zone[1]) + NARROW_EASE, at))
+			width_half[i] = minf(width_half[i], lerpf(half_width, maxf(float(zone[2]), NARROWEST) * 0.5, inside))
 
 ## Half the road width at sample i.
 func half(i: int) -> float:
@@ -251,6 +256,7 @@ func _compute_walls() -> void:
 			for n in range(-13, 14):
 				sum += run[posmod(i + n, count)]
 			walls[i] = minf(_wall_at(i, side, width_half[i] + sum / 27.0), _deck_limit(i))
+		walls = _ease_walls(walls, WALL_SLOPE)
 		if side < 0.0:
 			wall_left = walls
 			runoff_left = kind
@@ -265,8 +271,20 @@ func _deck_limit(i: int) -> float:
 		if pos[i].y - pos[j].y < 4.5 or arc_distance(i, j) <= 70.0:
 			continue
 		var away := Vector2(pos[i].x - pos[j].x, pos[i].z - pos[j].z).length()
-		limit = minf(limit, width_half[i] + 1.2 + maxf(away - width_half[j] - 14.0, 0.0))
+		limit = minf(limit, width_half[i] + WALL_MIN + maxf(away - width_half[j] - 14.0, 0.0))
 	return limit
+
+## Pulls the barrier in ahead of and behind every tight spot, so that it closes on the road
+## gradually.  It only ever moves towards the road, so nothing it was clear of is crossed.
+func _ease_walls(walls: PackedFloat32Array, slope: float) -> PackedFloat32Array:
+	var most := slope * step
+	for lap in 2:
+		for i in count:
+			walls[i] = minf(walls[i], walls[(i - 1 + count) % count] + most)
+		for n in count:
+			var i := count - 1 - n
+			walls[i] = minf(walls[i], walls[(i + 1) % count] + most)
+	return walls
 
 ## Barrier distance from the centreline at any arc length, between the samples too.
 func wall_at(s: float, side: float) -> float:
@@ -289,10 +307,20 @@ func over_the_road(i: int) -> bool:
 			return true
 	return false
 
+## True when something at p, built beside sample `own`, hangs over the road or kerb of some
+## other stretch of the lap.  `tall` is how high above p it reaches, `margin` its own size.
+func over_another_stretch(p: Vector3, own: int, margin: float, tall: float) -> bool:
+	for j in samples_near(p, half_width + KERB + margin + step):
+		var road := pos[j].y
+		if arc_distance(own, j) > 40.0 and road > p.y - 4.0 and road < p.y + tall + 1.0 \
+				and Vector2(p.x - pos[j].x, p.z - pos[j].z).length() < half(j) + KERB + margin:
+			return true
+	return false
+
 ## `w` pulled in where the barrier would fold past a corner's centre or cross the half-way
 ## line to another part of the lap.
 func _wall_at(i: int, side: float, w: float) -> float:
-	var near := width_half[i] + 0.9
+	var near := width_half[i] + WALL_MIN
 	# Inside of a tight corner: never let the offset fold past the turn centre.
 	var k := curvature[i]
 	if k * side < 0.0 and absf(k) > 0.001:
@@ -542,6 +570,8 @@ func _build_pit_geometry() -> void:
 		else:
 			walls[i] = maxf(walls[i], half_width + pit_outer(u))
 		u += step * 0.5
+	# The run-off closes on the pit road's own width over a distance, not at its mouth.
+	walls = _ease_walls(walls, 0.35)
 	if pit_side < 0.0:
 		wall_left = walls
 	else:
@@ -620,15 +650,18 @@ func near_pit(p: Vector3, margin: float) -> bool:
 
 ## x = left-most and y = right-most lateral offset a car centre may reach at sample i.
 ## `current` is where the car was, which decides the side of the pit wall it is on.
-func lateral_limits(i: int, current: float) -> Vector2:
-	var limits := Vector2(-(wall_left[i] - 0.95), wall_right[i] - 0.95)
+func lateral_limits(i: int, current: float, s: float = -1.0) -> Vector2:
+	# Read between the samples when the arc length is known: that is where the wall is drawn.
+	var left := wall_left[i] if s < 0.0 else wall_at(s, -1.0)
+	var rightward := wall_right[i] if s < 0.0 else wall_at(s, 1.0)
+	var limits := Vector2(-(left - 0.95), rightward - 0.95)
 	if pit_wall_range(pit_u(i * step)):
 		var wall := half_width + PIT_WALL_OFFSET
 		# At the barrier's nose only a car already on the pit road goes inside: one that
 		# has run wide on to the grass is turned back to the track.
 		var nose := pit_u(i * step) < PIT_TAPER + 4.0
 		var in_lane := current * pit_side > half_width + (PIT_COMMIT if nose else PIT_WALL_OFFSET)
-		var edge := wall + 0.95 if in_lane else wall - 0.95
+		var edge := wall + PIT_WALL_HALF + 0.95 if in_lane else wall - PIT_WALL_HALF - 0.95
 		# The wall replaces the near limit (lane side) or the far limit (track side).
 		if in_lane == (pit_side < 0.0):
 			limits.y = edge * pit_side

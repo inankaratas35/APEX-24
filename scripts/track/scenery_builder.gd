@@ -14,7 +14,7 @@ var verge := VergeGrass.new()
 var _vegetation: Array[MultiMeshInstance3D] = []
 var _roadside: Array[MultiMeshInstance3D] = []   # near enough to shade the road
 const ROADSIDE := 30.0                           # metres beyond the run-off
-var _ranged: Array = []          # [MultiMeshInstance3D, base visibility range]
+var _ranged: Array = []          # [GeometryInstance3D, base visibility range]
 var _lamps: Array[OmniLight3D] = []
 var forest := Forest.new()
 var trackside := Trackside.new()
@@ -72,7 +72,7 @@ func apply_graphics() -> void:
 	if riviera != null:
 		riviera.apply(reach)
 	for entry in _ranged:
-		(entry[0] as MultiMeshInstance3D).visibility_range_end = float(entry[1]) * reach
+		(entry[0] as GeometryInstance3D).visibility_range_end = float(entry[1]) * reach
 	for lamp in _lamps:
 		lamp.visible = Settings.gfx["lamps"]
 	forest.apply(fraction, reach, float(Settings.gfx["lod"]), quality)
@@ -490,28 +490,60 @@ func _build_grandstands() -> void:
 	if not stands.is_empty():
 		_scatter(stand, stands, [], 0.0, true, false)
 
-func _build_fences_and_poles() -> void:
-	var st := MeshUtil.begin()
-	var steel := Color(0.35, 0.36, 0.38)
-	MeshUtil.box(st, Vector3(0, 1.9, -3.0), Vector3(0.09, 1.8, 0.09), Basis.IDENTITY, steel)
-	for h in [1.4, 1.9, 2.4, 2.75]:
-		MeshUtil.box(st, Vector3(0, h, 0), Vector3(0.025, 0.025, 6.0), Basis.IDENTITY, steel)
-	var fence := MeshUtil.commit(st, _vertex_material(0.6), false)
-	var fences: Array = []
-	var s := 0.0
-	while s < t.length:
-		var i := t.index_at(s)
-		for side in [-1.0, 1.0]:
-			if t.in_tunnel(s):
-				continue
-			var w := t.wall_at(s, side)
-			var at := t.point_at(s, side * (w + 0.1))
-			at.y = t.pos[i].y + side * clampf(w, 0.0, t.half_width + 2.0) * tan(t.bank[i])
-			fence_points.append(at)
-			fences.append(Transform3D(Basis(Vector3.UP, t.yaw_at(s)), at))
-		s += 6.0
-	_scatter(fence, fences, [], 260.0, false, false)
+## Catch fence along both barriers: posts and cables that follow the wall sample by sample,
+## so it runs unbroken round any corner and never strays over it.
+const FENCE_OFFSET := 0.14       # beyond the barrier's face
+const FENCE_POST_EVERY := 6.0
+const FENCE_CHUNK := 40          # samples to a piece
 
+## The foot of the fence at sample i: on the chord the wall itself is drawn along.
+func fence_foot(i: int, side: float) -> Vector3:
+	var walls := t.wall_left if side < 0.0 else t.wall_right
+	var across := clampf(walls[i], 0.0, t.half_width + 2.0) * side
+	return t.pos[i] + t.right[i] * side * (walls[i] + FENCE_OFFSET) + Vector3.UP * (across * tan(t.bank[i]))
+
+func _build_fences() -> void:
+	var steel := Color(0.35, 0.36, 0.38)
+	var material := _vertex_material(0.6)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var from := 0
+	while from < t.count:
+		var to := mini(from + FENCE_CHUNK, t.count)
+		var st := MeshUtil.begin()
+		for i in range(from, to):
+			var j := (i + 1) % t.count
+			var s := i * t.step
+			if t.in_tunnel(s) or t.in_tunnel(s + t.step):
+				continue
+			for side in [-1.0, 1.0]:
+				var a := fence_foot(i, side)
+				var b := fence_foot(j, side)
+				var inward: Vector3 = -t.right[i] * side
+				for h: float in [1.4, 1.9, 2.4, 2.75]:
+					var low := Vector3.UP * (h - 0.0125)
+					var high := Vector3.UP * (h + 0.0125)
+					MeshUtil.flat_quad(st, [a + low, b + low, b + high, a + high], inward, steel)
+				# A post wherever this stretch passes a multiple of the spacing.
+				var next := ceilf(s / FENCE_POST_EVERY) * FENCE_POST_EVERY
+				while next < s + t.step:
+					var at := a.lerp(b, (next - s) / t.step)
+					fence_points.append(at)
+					MeshUtil.box(st, at + Vector3.UP * 1.9, Vector3(0.09, 1.8, 0.09), Basis(Vector3.UP, t.yaw_at(next)), steel)
+					next += FENCE_POST_EVERY
+		var mesh := MeshUtil.commit(st, material, false)
+		if mesh.get_surface_count() > 0:
+			var mi := MeshInstance3D.new()
+			mi.name = "Fence%d" % from
+			mi.mesh = mesh
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+			# Measured from the piece's middle, so half its length is added.
+			_ranged.append([mi, 260.0 + FENCE_CHUNK * t.step * 0.5])
+		from = to
+
+func _build_fences_and_poles() -> void:
+	_build_fences()
+	var steel := Color(0.35, 0.36, 0.38)
 	var night_track: bool = t.floodlit or t.data["biome"] == "city"
 	var pole := MeshUtil.begin()
 	MeshUtil.box(pole, Vector3(0, 6.0, 0), Vector3(0.22, 12.0, 0.22), Basis.IDENTITY, steel)
@@ -524,7 +556,7 @@ func _build_fences_and_poles() -> void:
 	var lamps: Array = []
 	var spacing := 42.0 if night_track else 55.0
 	var k := 0
-	s = 10.0
+	var s := 10.0
 	while s < t.length:
 		var i := t.index_at(s)
 		var side := 1.0 if k % 2 == 0 else -1.0
@@ -533,7 +565,8 @@ func _build_fences_and_poles() -> void:
 		at.y = t.pos[i].y
 		var yaw := t.yaw_at(s) + (0.0 if side > 0.0 else PI)
 		var tr := Transform3D(Basis(Vector3.UP, yaw), at)
-		if not t.in_tunnel(s) and not t.near_pit(at, 1.5) and t.clearance(at, t.half_width + 2.0) > t.half_width + 0.5:
+		if not t.in_tunnel(s) and not t.near_pit(at, 1.5) and t.clearance(at, t.half_width + 2.0) > t.half_width + 0.5 \
+				and not t.over_another_stretch(at, i, 0.3, 12.0) and not t.over_another_stretch(tr * Vector3(-1.5, 0, 0), i, 0.6, 12.0):
 			poles.append(tr)
 			lamps.append(tr * Transform3D(Basis.IDENTITY, Vector3(-1.5, 11.85, 0)))
 			if night_track:

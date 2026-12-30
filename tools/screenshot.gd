@@ -9,6 +9,8 @@ extends Node
 ## safety: the Safety Car just ahead, its lamps lit, and a flag board beside the road.
 ## tour: the driver's view at ten places round the lap, the road cleared.
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
+## lap: the computer drives one flat-out lap alone; twelve T-cam views go on one sheet and
+## every knock against a barrier is listed.  LAP=0.1,0.5 picks the places instead.
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
 var out_dir := "user://"
@@ -29,7 +31,7 @@ func _ready() -> void:
 			Settings.gfx["sdfgi"] = OS.get_environment("SDFGI") == "1"
 	Settings.camera_mode = 1
 	GameState.local_driver = 0
-	GameState.grid = GameState.build_grid({1: 0}, true, 3)
+	GameState.grid = GameState.build_grid({1: 0}, shot != "lap", 3)
 	if shot == "results":
 		for i in 24:
 			GameState.results.append({"driver": i, "finished": true, "time": 180.0 + i, "best": 58.0 + i * 0.1, "laps": 3})
@@ -218,7 +220,7 @@ func _run(track: int, weather: String) -> void:
 		Net.host(24299)
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "room": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial", "safety", "tour"]
+	var staged := shot in ["lap", "assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial", "safety", "tour"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -275,6 +277,45 @@ func _clear_road(race: Node) -> void:
 			other.s = fposmod(t.length * 0.5 + i * 7.0, t.length)
 			other.idx = t.index_at(other.s)
 			other.place(t.point_at(other.s), t.yaw_at(other.s))
+
+## One flat-out lap by the computer, seen from the T-cam.
+func _lap(race: Node, tag: String) -> void:
+	var t: TrackGenerator = race.track
+	var car: FormulaCarController = race.local_car()
+	race.hud.visible = false
+	race.rig.mode = 1
+	var places: Array = range(12).map(func(k: int) -> float: return (k + 0.5) / 12.0)
+	if OS.get_environment("LAP") != "":
+		places = Array(OS.get_environment("LAP").split(",")).map(func(v: String) -> float: return float(v))
+	var knocks: Array = []
+	car.impacted.connect(func(into: float, _toward: Vector2) -> void: knocks.append("s %d %.1f m/s" % [int(car.s), into]))
+	var sheet: Image = null
+	var travelled := 0.0
+	var last := car.s
+	var next := 0
+	var steps := 0
+	var top := 0.0
+	while next < places.size() and steps < 60 * 400:
+		race.sim_step(1.0 / 60.0)
+		steps += 1
+		travelled += fposmod(car.s - last + t.length * 0.5, t.length) - t.length * 0.5
+		last = car.s
+		top = maxf(top, car.speed())
+		# Counted from the line: the grid stands a few metres short of it.
+		if travelled < places[next] * t.length + 10.0:
+			continue
+		race.rig.set_target(car)
+		race.rig.update_camera(1.0)
+		await _frames(6)
+		await RenderingServer.frame_post_draw
+		var image := get_viewport().get_texture().get_image()
+		image.resize(640, 360)
+		if sheet == null:
+			sheet = Image.create_empty(1920, 360 * ceili(places.size() / 3.0), false, image.get_format())
+		sheet.blit_rect(image, Rect2i(0, 0, 640, 360), Vector2i((next % 3) * 640, (next / 3) * 360))
+		next += 1
+	sheet.save_png(out_dir.path_join(tag + "_lap.png"))
+	print("saved %s_lap  %.0f s, top %.0f km/h, %d knocks %s" % [tag, steps / 60.0, top * 3.6, knocks.size(), str(knocks.slice(0, 8))])
 
 ## The player's car on the racing line at `s`, showing `speed` on the instruments.
 func _drive_to(race: Node, s: float, speed: float) -> void:
@@ -577,6 +618,8 @@ func _staged(race: Node, tag: String) -> void:
 			await _frames(50)
 			await _capture(tag + "_%02d" % k)
 		print("fps ", Engine.get_frames_per_second(), " primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	elif shot == "lap":
+		await _lap(race, tag)
 	elif shot == "safety":
 		_clear_road(race)
 		_drive_to(race, 160.0, 45.0)

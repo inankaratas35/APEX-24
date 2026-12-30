@@ -39,7 +39,7 @@ func build(track: TrackGenerator) -> void:
 		var side := -track.pit_side
 		var wall: float = (track.wall_right if side > 0.0 else track.wall_left)[i]
 		var stand := Node3D.new()
-		stand.position = track.point_at(s, side * (wall + 0.5))
+		stand.position = track.point_at(s, side * (wall + 0.9))
 		stand.rotation.y = track.yaw_at(s) - side * 0.45
 		add_child(stand)
 		var sector := clampi(int(s / track.length * 3.0), 0, 2)

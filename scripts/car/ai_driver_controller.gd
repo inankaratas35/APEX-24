@@ -108,7 +108,7 @@ func _make_way(cars: Array, target_d: float, v: float, dt: float) -> float:
 				_side = signf(apart) if absf(apart) > 1.5 else (-1.0 if target_d > 0.0 else 1.0)
 				_lane = car.lateral
 	if _yield_to != null:
-		var goal := _side * (car.track.half_width - 1.5) if not _backing_out else _lane
+		var goal := _side * (car.track.half(car.idx) - 1.5) if not _backing_out else _lane
 		_lane = move_toward(_lane, goal, dt * YIELD_RATE)
 		_ease = _lane - target_d
 		return _lane
@@ -191,7 +191,8 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	var look := 8.0 + v * 0.30
 	var ahead_i := track.index_at(car.s + look)
 	var line_d := track.line[ahead_i]
-	var limit := track.half_width - 1.15
+	# The road's width here or at the point being steered for, whichever is less.
+	var limit := minf(track.half(car.idx), track.half(ahead_i)) - 1.15
 	_think -= dt
 	if _think <= 0.0:
 		# Strategy and overtaking are decided at 10 Hz; braking and steering stay at 60.
@@ -275,7 +276,7 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		want = lifted
 	if pit_distance >= 0.0:
 		want = minf(want, sqrt(TrackGenerator.PIT_SPEED * TrackGenerator.PIT_SPEED + 2.0 * 8.0 * pit_distance))
-	if absf(car.lateral) > track.half_width and pit_distance < 0.0:
+	if absf(car.lateral) > track.half(car.idx) and pit_distance < 0.0:
 		want = minf(want, 32.0)
 	if absf(angle) > 0.7:
 		want = minf(want, 16.0)

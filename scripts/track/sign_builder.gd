@@ -30,7 +30,7 @@ static func plan(track: TrackGenerator) -> Dictionary:
 			var s := fposmod(start - 9.0 + k * gap, track.length)
 			if _in_pit(track, s, outside):
 				continue
-			out["chevrons"].append({"s": s, "lateral": outside * (_wall(track, s, outside) + 0.3), "side": outside, "dir": corner["dir"], "level": corner["level"], "corner": c})
+			out["chevrons"].append({"s": s, "lateral": outside * (_wall(track, s, outside) + 0.3 + BOARD_WIDTH * 0.38), "side": outside, "dir": corner["dir"], "level": corner["level"], "corner": c})
 		if not corner["heavy"]:
 			continue
 		for metres in BRAKE_MARKS:
@@ -43,7 +43,7 @@ static func plan(track: TrackGenerator) -> Dictionary:
 			# Prefer the outside of the coming corner, the other side if the pit lane is there.
 			var side := outside if not _in_pit(track, s, outside) else -outside
 			if not clash:
-				out["brakes"].append({"s": s, "lateral": side * (hw + 1.7), "metres": metres, "corner": c})
+				out["brakes"].append({"s": s, "lateral": side * (track.half_at(s) + TrackGenerator.KERB + 0.95), "metres": metres, "corner": c})
 	var pit := track.pit_side
 	for entry in [[-200.0, "PIT 200"], [-100.0, "PIT 100"], [-25.0, ("‹‹ PIT" if pit < 0.0 else "PIT ››")]]:
 		var s := track.pit_s(entry[0] + track.length)
@@ -200,7 +200,8 @@ func _build_pit_paint(words: Array, arrows: Array) -> void:
 		var s: float = word["s"]
 		var i := t.index_at(s)
 		var along := t.tangent[i]
-		var across := t.right[i]
+		# Tipped with the road's banking, or a wide word would float at one end.
+		var across := (t.right[i] + Vector3.UP * tan(t.bank[i])).normalized()
 		# Lying on the road, reading upright to the approaching driver and stretched along it.
 		var basis := Basis(across, along * 2.6, across.cross(along).normalized())
 		var label := _label(word["text"], _road_point(s, word["lateral"], 0.045), basis, float(word.get("size", 0.9)), Color(1.15, 1.15, 1.2), 250.0)

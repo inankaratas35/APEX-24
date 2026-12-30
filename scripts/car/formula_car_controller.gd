@@ -661,7 +661,7 @@ func _handle_walls() -> void:
 	var before := lateral
 	idx = track.nearest_index(position, idx)
 	lateral = track.lateral(position, idx)
-	var limits := track.lateral_limits(idx, before)
+	var limits := track.lateral_limits(idx, before, track.progress_of(position, idx))
 	var out := 1.0 if lateral > (limits.x + limits.y) * 0.5 else -1.0
 	var n: Vector3 = track.right[idx] * out
 	var toward := Vector2(n.dot(side()), n.dot(forward()))
