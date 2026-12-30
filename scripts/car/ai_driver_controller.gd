@@ -20,7 +20,6 @@ func _init(target: FormulaCarController, difficulty: int) -> void:
 	car = target
 	var skill := float(RosterData.driver(car.driver_index)["skill"])
 	pace = PACE[clampi(difficulty, 0, 2)] * (1.0 - (1.0 - skill) * 0.8)
-	car.pit_computer = true
 	car.direct_steer = true
 	car.substeps = 2
 	_reaction = 0.12 + fposmod(car.driver_index * 0.137, 0.3)
@@ -165,12 +164,16 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		var before := fposmod(track.pit_start - car.s, track.length)
 		var u := track.pit_u(car.s)
 		if u < TrackGenerator.PIT_TAPER:
-			pit_distance = TrackGenerator.PIT_TAPER - u
-			target_d = track.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET)
+			pit_distance = TrackGenerator.PIT_LIMIT - u
+			# Aim past the lane's middle through the mouth, to be well inside at the barrier.
+			var over := 1.5 if u < TrackGenerator.PIT_TAPER * 0.7 else 0.0
+			target_d = track.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET + over)
 			look = minf(look, 18.0)
 		elif before < 260.0:
-			pit_distance = before + TrackGenerator.PIT_TAPER
-			# Stay on the racing line until late: hugging the pit side through a corner runs wide.
+			pit_distance = before + TrackGenerator.PIT_LIMIT
+			# Stay on the racing line through the last corner, then across to the pit half.
+			if before < 150.0 and absf(track.curvature[car.idx]) < 0.004:
+				target_d = track.pit_side * (track.half_width - 1.2)
 	var target := track.point_at(car.s + look, target_d)
 	var to := target - car.position
 	var angle := atan2(to.dot(car.side()), to.dot(car.forward()))

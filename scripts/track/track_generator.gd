@@ -8,17 +8,21 @@ const STEP := 3.0
 const KERB := 1.2
 const CHECKPOINTS := 16
 const HASH_CELL := 24.0
-# Pit lane, in metres of arc from its entry and of offset beyond the road edge.
-const PIT_BEFORE_LINE := 175.0
-const PIT_LENGTH := 250.0
-const PIT_TAPER := 36.0
-const PIT_WALL_OFFSET := 1.1
-const PIT_DRIVE_OFFSET := 3.9
-const PIT_BOX_OFFSET := 6.6
-const PIT_OUTER_OFFSET := 9.2
-const PIT_FIRST_BOX := 76.0
-const PIT_BOX_SPACING := 11.0
+# Pit road, in metres of arc from its entry (u) and of offset beyond the road edge.
+const PIT_BEFORE_LINE := 220.0   # longest run-up to the line, less when the last corner is near
+const PIT_LENGTH := 360.0
+const PIT_TAPER := 80.0          # the mouth, where it splits off; the barrier starts here
+const PIT_EXIT_TAPER := 50.0
+const PIT_LIMIT := 165.0         # the speed limit line
+const PIT_GAP := 3.0             # grass between the road and the pit road
+const PIT_WALL_OFFSET := 1.5     # the barrier stands in the grass
+const PIT_DRIVE_OFFSET := 5.2
+const PIT_BOX_OFFSET := 8.6
+const PIT_OUTER_OFFSET := 11.4
+const PIT_FIRST_BOX := 185.0
+const PIT_BOX_SPACING := 10.0
 const PIT_SPEED := 22.2          # 80 km/h
+const PIT_MOUTH_BEND := 0.0012   # 1/m the road may bend away from the pit side at the mouth
 const MEDIUM := 1
 const SHARP := 2
 
@@ -58,10 +62,10 @@ func build(track_index: int, visuals: bool = true) -> void:
 	_compute_frames()
 	_build_hash()
 	_compute_walls()
-	_build_pit_geometry()
 	_compute_racing_line()
 	compute_speed_profile(1.0)
 	_find_corners()
+	_build_pit_geometry()
 	_find_drs_zones()
 	if data.has("tunnel"):
 		tunnel_range = [float(data["tunnel"][0]) * length, float(data["tunnel"][1]) * length]
@@ -352,33 +356,69 @@ func surface_height(p: Vector3, i: int) -> float:
 	var across := clampf(rel.dot(right[i]), -half_width - 2.0, half_width + 2.0)
 	return pos[i].y + along * tangent[i].y + across * tan(bank[i])
 
-## Picks the side of the start straight with room for the lane and opens the barrier there.
+## The pit road leaves on the inside of the last corner, because cars run wide the other
+## way, and starts only once that corner is over.
 func _build_pit_geometry() -> void:
-	pit_start = fposmod(length - PIT_BEFORE_LINE, length)
-	pit_side = -1.0 if _pit_blocked(-1.0) <= _pit_blocked(1.0) else 1.0
+	var last: Dictionary = {}
+	for corner in corners:
+		if last.is_empty() or float(corner["end_s"]) > float(last["end_s"]):
+			last = corner
+	var latest := PIT_BEFORE_LINE
+	var inside := 1.0
+	if not last.is_empty():
+		inside = float(last["dir"])
+		latest = clampf(length - float(last["end_s"]) - 40.0, 40.0, PIT_BEFORE_LINE)
+	pit_start = fposmod(length - latest, length)
+	pit_side = inside if _pit_blocked(inside) <= _pit_blocked(-inside) else -inside
+	# The mouth must not sit where the road bends away from the pit side: a car would run
+	# wide straight into it.  As early as possible, otherwise wherever it bends least.
+	var best := latest
+	var least := INF
+	var before := latest
+	# Negative: the mouth opens past the start line.
+	while before >= -60.0:
+		var bend := _outward_bend(length - before)
+		if bend < least - 0.0001:
+			least = bend
+			best = before
+		if bend < PIT_MOUTH_BEND:
+			break
+		before -= 6.0
+	pit_start = fposmod(length - best, length)
 	var walls := wall_left if pit_side < 0.0 else wall_right
-	var u := 0.0
+	var u := -30.0
 	while u <= PIT_LENGTH:
 		var i := index_at(pit_start + u)
-		# The barrier falls away quickly at the entry so late turn-ins have room.
-		var open := clampf(minf(u / 12.0, (PIT_LENGTH - u) / PIT_TAPER), 0.0, 1.0)
-		walls[i] = lerpf(walls[i], maxf(walls[i], half_width + PIT_OUTER_OFFSET), smoothstep(0.0, 1.0, open))
-		if u > PIT_TAPER * 0.7 and u < PIT_LENGTH - PIT_TAPER * 0.7:
-			walls[i] = half_width + PIT_OUTER_OFFSET
-		u += step * 0.5
-	# Generous run-off on the approach, so a late or wide turn-in never meets a barrier.
-	u = -110.0
-	while u < 8.0:
-		var i := index_at(pit_start + u)
-		var wide := half_width + 7.5 * clampf((u + 110.0) / 60.0, 0.0, 1.0)
-		var probe := pos[i] + right[i] * pit_side * (wide + 0.5)
-		if wide > walls[i] and clearance(probe, half_width + 6.0) > half_width + 1.5:
-			walls[i] = wide
+		var full := half_width + PIT_OUTER_OFFSET
+		if u < 0.0:
+			walls[i] = maxf(walls[i], lerpf(walls[i], full, smoothstep(-30.0, 0.0, u)))
+		elif u < PIT_LENGTH - PIT_EXIT_TAPER:
+			walls[i] = full
+		else:
+			walls[i] = maxf(walls[i], half_width + pit_outer(u))
 		u += step * 0.5
 	if pit_side < 0.0:
 		wall_left = walls
 	else:
 		wall_right = walls
+
+## Offset of the pit road's near edge beyond the road edge: it peels off and comes back.
+func pit_inner(u: float) -> float:
+	return PIT_GAP * minf(smoothstep(0.0, PIT_TAPER, u), smoothstep(0.0, PIT_EXIT_TAPER, PIT_LENGTH - u))
+
+## Offset of the pit road's far edge.
+func pit_outer(u: float) -> float:
+	var closing := smoothstep(0.0, PIT_EXIT_TAPER, PIT_LENGTH - u)
+	return lerpf(2.0, PIT_OUTER_OFFSET - PIT_GAP + pit_inner(u), closing)
+
+## Sharpest bend that would carry a car towards the pit side around an entry at arc `s`.
+func _outward_bend(s: float) -> float:
+	var worst := 0.0
+	var u := -20.0
+	while u <= PIT_TAPER + 20.0:
+		worst = maxf(worst, curvature[index_at(s + u)] * pit_side)
+		u += step
+	return worst
 
 ## Number of places where the lane would run into another part of the circuit.
 func _pit_blocked(side: float) -> int:
@@ -412,14 +452,15 @@ func pit_box_u(team_index: int) -> float:
 	return PIT_FIRST_BOX + team_index * PIT_BOX_SPACING
 
 func pit_wall_range(u: float) -> bool:
-	return u > PIT_TAPER and u < PIT_LENGTH - PIT_TAPER
+	return u > PIT_TAPER and u < PIT_LENGTH - PIT_EXIT_TAPER
 
-## True when the position is on the pit lane side of the pit wall (or its tapers).
+## True on the pit road itself: beyond the barrier, or past the near edge at either end.
 func in_pit_lane(s: float, lat: float) -> bool:
 	var u := pit_u(s)
 	if u > PIT_LENGTH:
 		return false
-	return lat * pit_side > half_width + (PIT_WALL_OFFSET if pit_wall_range(u) else 0.6)
+	var edge := PIT_WALL_OFFSET if pit_wall_range(u) else maxf(pit_inner(u) - 0.3, 0.6)
+	return lat * pit_side > half_width + edge
 
 ## True close enough to the lane that scenery and posts must stay away.
 func near_pit(p: Vector3, margin: float) -> bool:
@@ -438,8 +479,10 @@ func lateral_limits(i: int, current: float) -> Vector2:
 	var limits := Vector2(-(wall_left[i] - 0.95), wall_right[i] - 0.95)
 	if pit_wall_range(pit_u(i * step)):
 		var wall := half_width + PIT_WALL_OFFSET
-		# Biased towards the lane: a car clipping the end of the wall is guided in, not out.
-		var in_lane := current * pit_side > wall - 0.7
+		# At the barrier's nose only a car already on the pit road goes inside: one that
+		# has run wide on to the grass is turned back to the track.
+		var nose := pit_u(i * step) < PIT_TAPER + 4.0
+		var in_lane := current * pit_side > half_width + (PIT_GAP if nose else PIT_WALL_OFFSET)
 		var edge := wall + 0.95 if in_lane else wall - 0.95
 		# The wall replaces the near limit (lane side) or the far limit (track side).
 		if in_lane == (pit_side < 0.0):

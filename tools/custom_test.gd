@@ -148,7 +148,8 @@ func _aero() -> void:
 		var hardest := 0.0
 		for i in 45:
 			car.throttle = 0.5
-			car.steer_input = 1.0
+			# Away from the pit wall, which stands close to the line.
+			car.steer_input = -track.pit_side
 			car.step(DT)
 			hardest = maxf(hardest, absf(car.yaw_rate * car.vx))
 		grip.append(hardest)

@@ -62,7 +62,6 @@ var manual_limiter := false
 var pit_auto_limiter := true
 var pit_assist := true
 var substeps := SUBSTEPS      # tyre integration steps per tick; AI cars use fewer
-var pit_computer := false    # driven by the AI: the pit entry assist may take it from anywhere
 var pit_state := 0           # PitSystem.State
 var pit_timer := 0.0
 var pit_stops := 0

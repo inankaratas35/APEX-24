@@ -115,12 +115,12 @@ func route_lateral(d: float, box_u: float) -> float:
 	var offset := TrackGenerator.PIT_DRIVE_OFFSET
 	offset = lerpf(offset, TrackGenerator.PIT_BOX_OFFSET, smoothstep(box_u - 14.0, box_u - 2.0, d))
 	var lane := side * minf(half + offset, maxf(wall, half - 2.0))
-	return lerpf(out, lane, smoothstep(-55.0, 30.0, d))
+	return lerpf(out, lane, smoothstep(-55.0, TrackGenerator.PIT_TAPER * 0.75, d))
 
 func plan_route(box_u: float) -> void:
 	_route_box = box_u
 	route_points.clear()
-	var line_at := TrackGenerator.PIT_TAPER - PitSystem.LINE_MARGIN
+	var line_at := TrackGenerator.PIT_LIMIT - PitSystem.LINE_MARGIN
 	var limit := TrackGenerator.PIT_SPEED
 	var allowed := func(d: float) -> float:
 		if d < line_at:

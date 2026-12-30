@@ -18,7 +18,10 @@ func _check(ok: bool, message: String) -> void:
 func _crash(race: Node, speed: float, angle: float) -> void:
 	var car: FormulaCarController = race.local_car()
 	var t: TrackGenerator = race.track
+	# A straight well clear of the pit road, so both walls are plain barriers.
 	var s := 60.0
+	while t.pit_u(s) < TrackGenerator.PIT_LENGTH + 30.0 or absf(t.curvature[t.index_at(s)]) > 0.001 or absf(t.curvature[t.index_at(s + 40.0)]) > 0.001:
+		s += 10.0
 	var i := t.index_at(s)
 	car.idx = i
 	car.place(t.point_at(s, t.wall_right[i] - 1.4), t.yaw_at(s) - angle)

@@ -72,7 +72,7 @@ func _cycle(index: int, human: bool) -> void:
 		if car.pit_state == PitSystem.State.SERVICE:
 			served += DT
 		var u := t.pit_u(car.s)
-		if car.pit_state != PitSystem.State.NONE and u > TrackGenerator.PIT_TAPER + 2.0 and u < TrackGenerator.PIT_LENGTH - TrackGenerator.PIT_TAPER - 2.0:
+		if car.pit_state != PitSystem.State.NONE and u > TrackGenerator.PIT_LIMIT + 2.0 and u < TrackGenerator.PIT_LENGTH - TrackGenerator.PIT_EXIT_TAPER - 2.0:
 			top_in_lane = maxf(top_in_lane, car.speed())
 		var mine := car.pit_state != PitSystem.State.NONE or fposmod(t.pit_start - car.s, t.length) < 60.0
 		if mine and car.wall_hit > 2.0 and wall_hits <= 2.0 and OS.get_cmdline_user_args().size() > 1:
@@ -103,14 +103,18 @@ func _drive(race: Node, car: FormulaCarController, t: TrackGenerator) -> void:
 	var steer := 0.0
 	if car.pit_state == PitSystem.State.NONE and (car.pit_request or car.pit_stops == 0):
 		var u := fposmod(t.pit_u(car.s) + 300.0, t.length) - 300.0
-		var blend := clampf((u + 130.0) / 100.0, 0.0, 1.0)
-		var lat := t.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET) if u > 0.0 else lerpf(t.line[t.index_at(car.s + 20.0)], t.pit_side * t.half_width * 0.55, blend)
+		# Over to the pit half, then into the lane: nothing does this for the driver any more.
+		var half := lerpf(t.line[t.index_at(car.s + 20.0)], t.pit_side * t.half_width * 0.6, clampf((u + 170.0) / 100.0, 0.0, 1.0))
+		var lat := lerpf(half, t.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET), smoothstep(-70.0, TrackGenerator.PIT_TAPER * 0.6, u))
 		var target := t.point_at(car.s + 8.0 + car.speed() * 0.3, lat)
 		var to := target - car.position
 		var angle := atan2(to.dot(car.side()), to.dot(car.forward()))
 		var delta := atan(2.0 * FormulaCarController.WHEELBASE * sin(angle) / maxf(Vector2(to.x, to.z).length(), 3.0))
 		steer = clampf(delta / FormulaCarController.max_steer_at(car.vx, car.wetness), -1.0, 1.0)
 		var want := t.line_speed[t.index_at(car.s + 5.0 + car.speed() * 0.5)] * 0.72
+		# And brakes for the mouth.
+		if u > -150.0:
+			want = minf(want, sqrt(30.0 * 30.0 + 2.0 * 15.0 * maxf(TrackGenerator.PIT_TAPER - u, 0.0)))
 		throttle = 1.0 if car.speed() < want else 0.0
 		brake = clampf((car.speed() - want) * 0.2, 0.0, 1.0)
 	_hold("throttle", throttle)

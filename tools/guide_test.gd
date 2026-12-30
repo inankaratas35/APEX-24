@@ -161,7 +161,7 @@ func _track(index: int) -> void:
 	line.free()
 
 	# Pit guidance: three boards behind the barrier, paint, arch, and a clear way in.
-	_check(plan["pit"].size() == 3 and plan["paint"].size() == 1 and plan["arrows"].size() >= 20, "%s: pit signs missing" % name)
+	_check(plan["pit"].size() == 3 and plan["paint"].size() == 2 and plan["arrows"].size() >= 20, "%s: pit signs missing" % name)
 	for sign_data in plan["pit"]:
 		var i := t.index_at(sign_data["s"])
 		var wall: float = t.wall_left[i] if t.pit_side < 0.0 else t.wall_right[i]
@@ -201,9 +201,9 @@ func _pit_route(name: String, t: TrackGenerator) -> void:
 			var limits := t.lateral_limits(t.index_at(point["s"]), point["lateral"])
 			if float(point["lateral"]) < limits.x or float(point["lateral"]) > limits.y:
 				outside += 1
-			if float(point["d"]) < TrackGenerator.PIT_TAPER and point["severity"] == RacingLineRenderer.BRAKE:
+			if float(point["d"]) < TrackGenerator.PIT_LIMIT and point["severity"] == RacingLineRenderer.BRAKE:
 				reds += 1
-			if float(point["d"]) > TrackGenerator.PIT_TAPER and float(point["speed"]) > TrackGenerator.PIT_SPEED + 0.1:
+			if float(point["d"]) > TrackGenerator.PIT_LIMIT and float(point["speed"]) > TrackGenerator.PIT_SPEED + 0.1:
 				fast += 1
 		_check(jumps == 0 and outside == 0, "%s: guide jumps %d times, %d points through a barrier" % [name, jumps, outside])
 		_check(reds >= 4 and fast == 0, "%s: braking to 80 (%d red) or lane speed (%d too fast) wrong" % [name, reds, fast])
@@ -229,10 +229,13 @@ func _crew_cycle(index: int) -> void:
 		race.sim_step(DT)
 	var t: TrackGenerator = race.track
 	var car: FormulaCarController = race.local_car()
-	var s := fposmod(t.pit_start - 120.0, t.length)
+	# Already past the start of the barrier: from here the pit system drives.
+	var s := t.pit_s(TrackGenerator.PIT_TAPER + 10.0)
 	car.idx = t.index_at(s)
-	car.place(t.point_at(s, t.pit_side * 2.0), t.yaw_at(s))
-	car.vx = 45.0
+	car.place(t.point_at(s, t.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET)), t.yaw_at(s))
+	car.s = s
+	car.lateral = t.pit_lateral(TrackGenerator.PIT_DRIVE_OFFSET)
+	car.vx = 22.0
 	car.pit_request = true
 	car.next_compound = TireSet.Compound.SOFT
 	var crew: PitCrewDuo = null

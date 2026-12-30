@@ -123,9 +123,10 @@ func alerts() -> Array:
 		out.append([80, status, Color.WHITE])
 	if car.pit_state == PitSystem.State.NONE:
 		if car.pit_request:
-			var distance: float = race.pit.distance_to_limit(car)
-			if distance < 0.0:
-				distance = fposmod(race.track.pit_start - car.s, race.track.length)
+			# Metres to the mouth of the pit road, nought while driving down it.
+			var distance := fposmod(race.track.pit_start - car.s, race.track.length)
+			if race.track.pit_u(car.s) < TrackGenerator.PIT_TAPER:
+				distance = 0.0
 			out.append([70, Loc.t("box_banner") + "\n" + Loc.t("pit_entry_in") % ["◀" if race.track.pit_side < 0.0 else "▶", int(distance)], yellow])
 		elif _critical_time > 0.0:
 			out.append([70, Loc.t("box_banner") + "\n" + Loc.t(_critical), yellow])

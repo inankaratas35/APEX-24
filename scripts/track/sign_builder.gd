@@ -49,10 +49,12 @@ static func plan(track: TrackGenerator) -> Dictionary:
 		var s := track.pit_s(entry[0] + track.length)
 		out["pit"].append({"s": s, "lateral": pit * (_wall(track, s, pit) + 2.8), "text": entry[1]})
 	out["paint"].append({"s": track.pit_s(track.length - 50.0), "lateral": pit * (hw - 2.6), "text": "PIT"})
+	# Again, large, down in the mouth of the pit road.
+	out["paint"].append({"s": track.pit_s(TrackGenerator.PIT_TAPER * 0.8), "lateral": pit * (hw + TrackGenerator.PIT_DRIVE_OFFSET), "text": "PIT", "size": 2.8})
 	# Two solid lines funnel from the pit half of the road into the lane.
 	var u := -70.0
-	while u <= 30.0:
-		var blend := smoothstep(-45.0, 24.0, u)
+	while u <= TrackGenerator.PIT_TAPER * 0.75:
+		var blend := smoothstep(-45.0, TrackGenerator.PIT_TAPER * 0.75, u)
 		var centre := pit * lerpf(hw - 2.6, hw + TrackGenerator.PIT_DRIVE_OFFSET, blend)
 		out["arrows"].append({"s": track.pit_s(u + track.length), "lateral": centre})
 		u += 4.0
@@ -201,7 +203,7 @@ func _build_pit_paint(words: Array, arrows: Array) -> void:
 		var across := t.right[i]
 		# Lying on the road, reading upright to the approaching driver and stretched along it.
 		var basis := Basis(across, along * 2.6, across.cross(along).normalized())
-		var label := _label(word["text"], _road_point(s, word["lateral"], 0.045), basis, 0.9, Color(1.15, 1.15, 1.2), 200.0)
+		var label := _label(word["text"], _road_point(s, word["lateral"], 0.045), basis, float(word.get("size", 0.9)), Color(1.15, 1.15, 1.2), 250.0)
 		label.double_sided = true
 	var paint := MeshUtil.begin()
 	for k in arrows.size() - 1:

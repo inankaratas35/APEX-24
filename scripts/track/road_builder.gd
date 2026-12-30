@@ -122,7 +122,7 @@ func build(track: TrackGenerator) -> void:
 		var trim := MeshUtil.begin()
 		for side in [-1.0, 1.0]:
 			var walls_arr := t.wall_left if side < 0.0 else t.wall_right
-			var is_corner := func(i: int) -> bool: return absf(t.curvature[i]) > 0.0045
+			var is_corner := func(i: int) -> bool: return absf(t.curvature[i]) > 0.0045 and not _in_pit_zone(i * t.step, side)
 			var kerb_out := func(i: int) -> float: return side * minf(hw + (TrackGenerator.KERB if is_corner.call(i) else 0.0), walls_arr[i])
 			var edge := func(_i: int) -> float: return side * hw
 			var outer := func(i: int) -> float: return side * walls_arr[i]
@@ -255,23 +255,50 @@ func _build_start_gantry() -> void:
 		if not t.in_tunnel(s):
 			_gantry(s, sponsors[k], Color.from_hsv(0.13 + 0.22 * k, 0.8, 0.35))
 
-## True when a trackside object at `lat` beside arc length s would stand in the pit lane.
+## True when a trackside object at `lat` beside arc length s would stand in the pit lane
+## or in front of its mouth.
 func _in_pit_zone(s: float, lat: float) -> bool:
-	return t.pit_u(s) < TrackGenerator.PIT_LENGTH and lat * t.pit_side > 0.0
+	var u := t.pit_u(s)
+	return (u < TrackGenerator.PIT_LENGTH or u > t.length - 40.0) and lat * t.pit_side > 0.0
 
-## Ribbon in pit-side offsets (metres beyond the road edge) between two pit distances.
-func _pit_ribbon(st: SurfaceTool, u_from: float, u_to: float, inner: float, outer: float, lift: float) -> void:
+## Flat band on the pit side between two pit distances.  `inner` and `outer` give the
+## offset beyond the road edge at each u.
+func _pit_band(st: SurfaceTool, u_from: float, u_to: float, inner: Callable, outer: Callable, lift: float) -> void:
 	var u := u_from
-	while u < u_to:
+	while u < u_to - 0.01:
 		var next := minf(u + 3.0, u_to)
 		var a := t.pit_s(u)
 		var b := t.pit_s(next)
-		var points := [_pit_point(a, inner, lift), _pit_point(a, outer, lift), _pit_point(b, outer, lift), _pit_point(b, inner, lift)]
-		MeshUtil.quad(st, points, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(inner, u), Vector2(outer, u), Vector2(outer, next), Vector2(inner, next)])
+		var i0: float = inner.call(u)
+		var o0: float = outer.call(u)
+		var i1: float = inner.call(next)
+		var o1: float = outer.call(next)
+		if o0 - i0 > 0.02 or o1 - i1 > 0.02:
+			var points := [_pit_point(a, i0, lift), _pit_point(a, o0, lift), _pit_point(b, o1, lift), _pit_point(b, i1, lift)]
+			MeshUtil.quad(st, points, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(i0, u), Vector2(o0, u), Vector2(o1, next), Vector2(i1, next)])
 		u = next
 
 func _pit_point(s: float, offset: float, lift: float) -> Vector3:
 	return t.point_at(s, t.pit_lateral(offset)) + Vector3.UP * lift
+
+## A painted stripe across the pit road, or a slash across the grass of the split.
+func _pit_stripe(st: SurfaceTool, u0: float, o0: float, u1: float, o1: float, width: float, lift: float) -> void:
+	var a := t.pit_s(u0)
+	var b := t.pit_s(u1)
+	var a2 := t.pit_s(u0 + width)
+	var b2 := t.pit_s(u1 + width)
+	MeshUtil.quad(st, [_pit_point(a, o0, lift), _pit_point(b, o1, lift), _pit_point(b2, o1, lift), _pit_point(a2, o0, lift)],
+		[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
+
+## A board on a post, facing the cars that come down the pit road.
+func _pit_board(u: float, offset: float, text: String, face: Color, ink: Color, post: Material, big: float = 1.0) -> void:
+	var s := t.pit_s(u)
+	var yaw := t.yaw_at(s)
+	var at := _pit_point(s, offset, 0.0)
+	_box(at + Vector3.UP * 0.7, Vector3(0.12, 1.4, 0.12), yaw, post, false)
+	var centre := at + Vector3.UP * (1.35 + 0.4 * big)
+	_box(centre, Vector3(1.5 * big, 0.8 * big, 0.08), yaw, flat_material(face, 0.5, 0.0, 0.5), false)
+	_text(text, centre + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.05), yaw, 0.0042 * big, ink)
 
 func _build_pit_lane() -> void:
 	var lane := flat_material(Color(0.075, 0.078, 0.09), 0.7)
@@ -284,28 +311,51 @@ func _build_pit_lane() -> void:
 	var roof := flat_material(Color(0.14, 0.15, 0.18), 0.5, 0.4)
 	var taper := TrackGenerator.PIT_TAPER
 	var length := TrackGenerator.PIT_LENGTH
+	var lane_end := length - TrackGenerator.PIT_EXIT_TAPER
 	var wall := TrackGenerator.PIT_WALL_OFFSET
+	var inner := func(u: float) -> float: return t.pit_inner(u)
+	var outer := func(u: float) -> float: return t.pit_outer(u)
+	var road_edge := func(_u: float) -> float: return 0.0
 
+	# The pit road itself, and the grass that parts it from the track.
 	var surface := MeshUtil.begin()
-	_pit_ribbon(surface, 0.0, length, wall, TrackGenerator.PIT_OUTER_OFFSET, 0.016)
+	_pit_band(surface, 0.0, length, inner, outer, 0.016)
 	_add(surface, lane)
-	var guide := MeshUtil.begin()
-	_pit_ribbon(guide, 4.0, taper, 0.15, 0.4, 0.03)
-	_pit_ribbon(guide, length - taper, length - 4.0, 0.15, 0.4, 0.03)
-	_pit_ribbon(guide, taper, length - taper, TrackGenerator.PIT_DRIVE_OFFSET + 1.55, TrackGenerator.PIT_DRIVE_OFFSET + 1.7, 0.03)
-	_add(guide, yellow)
+	var split := MeshUtil.begin()
+	_pit_band(split, 0.0, length, road_edge, inner, 0.006)
+	_add(split, ground_material(Color(0.19, 0.30, 0.12), 0.7))
+
+	# Solid white lines: the track's edge, both sides of the pit road, the speed limit lines.
 	var lines := MeshUtil.begin()
-	for u in [taper, length - taper]:
-		_pit_ribbon(lines, u - 0.25, u + 0.25, wall, TrackGenerator.PIT_OUTER_OFFSET - 0.2, 0.032)
+	_pit_band(lines, 0.0, length, func(_u: float) -> float: return 0.0, func(_u: float) -> float: return 0.25, 0.034)
+	_pit_band(lines, 4.0, length - 4.0, inner, func(u: float) -> float: return t.pit_inner(u) + 0.22, 0.034)
+	_pit_band(lines, 0.0, length, func(u: float) -> float: return t.pit_outer(u) - 0.22, outer, 0.034)
+	for u in [TrackGenerator.PIT_LIMIT, lane_end]:
+		_pit_stripe(lines, u, TrackGenerator.PIT_GAP + 0.2, u, TrackGenerator.PIT_OUTER_OFFSET - 0.2, 0.5, 0.036)
+	# Slashes across the split, so it reads from the driving seat.
+	var u := 14.0
+	while u < taper - 4.0:
+		_pit_stripe(lines, u, 0.3, u + 3.0, t.pit_inner(u + 3.0), 0.7, 0.035)
+		u += 5.0
+	u = lane_end + 6.0
+	while u < length - 14.0:
+		_pit_stripe(lines, u, t.pit_inner(u), u + 3.0, 0.3, 0.7, 0.035)
+		u += 5.0
 	_add(lines, white)
+
+	# Yellow: the edge of the working lane in front of the garages.
+	var guide := MeshUtil.begin()
+	_pit_band(guide, TrackGenerator.PIT_LIMIT, lane_end, func(_u: float) -> float: return TrackGenerator.PIT_DRIVE_OFFSET + 1.55,
+		func(_u: float) -> float: return TrackGenerator.PIT_DRIVE_OFFSET + 1.7, 0.03)
+	_add(guide, yellow)
 
 	# The pit wall, striped red on its cap.
 	var body := MeshUtil.begin()
 	var cap := MeshUtil.begin()
-	var u := taper
+	u = taper
 	var k := 0
-	while u < length - taper - 0.5:
-		var next := minf(u + 3.0, length - taper)
+	while u < lane_end - 0.5:
+		var next := minf(u + 3.0, lane_end)
 		var a := t.pit_s(u)
 		var b := t.pit_s(next)
 		for side in [wall - 0.16, wall + 0.16]:
@@ -320,12 +370,14 @@ func _build_pit_lane() -> void:
 	_add(body, concrete, true, true)
 	_add(cap, red)
 
-	for entry in [[taper - 1.0, "80"], [length - taper + 1.0, "PIT END"]]:
-		var s: float = t.pit_s(entry[0])
-		var at := _pit_point(s, TrackGenerator.PIT_OUTER_OFFSET - 0.6, 0.0)
-		_box(at + Vector3.UP * 0.7, Vector3(0.12, 1.4, 0.12), t.yaw_at(s), roof, false)
-		_box(at + Vector3.UP * 1.7, Vector3(1.1, 0.8, 0.08), t.yaw_at(s), white, false)
-		_text(entry[1], at + Vector3.UP * 1.7 + Basis(Vector3.UP, t.yaw_at(s)) * Vector3(0, 0, 0.05), t.yaw_at(s), 0.0042, Color(0.8, 0.0, 0.0))
+	# The nose of the barrier: a striped crash cushion with PIT and an arrow above it.
+	var nose := t.pit_s(taper)
+	var nose_yaw := t.yaw_at(nose)
+	for k2 in 4:
+		_box(_pit_point(t.pit_s(taper - 1.4 + k2 * 0.5), wall, 0.45), Vector3(0.9, 0.9, 0.48), nose_yaw, red if k2 % 2 == 0 else white)
+	_pit_board(taper + 0.4, wall, "PIT ▸" if t.pit_side > 0.0 else "◂ PIT", Color(1.0, 0.75, 0.05), Color.BLACK, roof, 1.9)
+	_pit_board(TrackGenerator.PIT_LIMIT, TrackGenerator.PIT_OUTER_OFFSET - 0.9, "80", Color(0.92, 0.92, 0.95), Color(0.8, 0.0, 0.0), roof)
+	_pit_board(lane_end, TrackGenerator.PIT_OUTER_OFFSET - 0.9, "PIT END", Color(0.92, 0.92, 0.95), Color(0.8, 0.0, 0.0), roof)
 
 	# One box and garage per team.
 	t.pit_box_materials.clear()

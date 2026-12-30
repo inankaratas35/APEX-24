@@ -1,8 +1,9 @@
 class_name PitSystem
 extends RefCounted
 ## Pit stops.  The host owns the state of every car; `drive` also runs on clients for the
-## local car so prediction matches.  Driving into the lane calls for service: the limiter
-## and lane assist bring the car to its team box, the crew works, and it drives itself out.
+## local car so prediction matches.  Nothing is touched until a car has driven down the pit
+## road past the start of the barrier: from there the limiter and lane assist bring it to
+## its team box, the crew works, and it drives itself out.
 
 enum State { NONE, ENTRY, SERVICE, EXIT }
 
@@ -35,10 +36,10 @@ func box_u(car: FormulaCarController, cars: Array) -> float:
 ## Metres until the speed limit line, or -1 when the car is not approaching it.
 func distance_to_limit(car: FormulaCarController) -> float:
 	var u := track.pit_u(car.s)
-	if u < TrackGenerator.PIT_TAPER:
-		return TrackGenerator.PIT_TAPER - u
+	if u < TrackGenerator.PIT_LIMIT:
+		return TrackGenerator.PIT_LIMIT - u
 	var before := fposmod(track.pit_start - car.s, track.length)
-	return before + TrackGenerator.PIT_TAPER if before < 170.0 else -1.0
+	return before + TrackGenerator.PIT_LIMIT if before < 170.0 else -1.0
 
 ## Advances the state machine.  Returns true while the car is held in its box.
 func update(car: FormulaCarController, cars: Array, dt: float, authority: bool) -> bool:
@@ -61,10 +62,13 @@ func update(car: FormulaCarController, cars: Array, dt: float, authority: bool) 
 	return false
 
 func _transition(car: FormulaCarController, cars: Array, u: float, in_lane: bool, dt: float) -> void:
-	var lane_end := TrackGenerator.PIT_LENGTH - TrackGenerator.PIT_TAPER
+	var lane_end := TrackGenerator.PIT_LENGTH - TrackGenerator.PIT_EXIT_TAPER
 	match car.pit_state:
 		State.NONE:
-			if in_lane and car.vx >= -0.5:
+			# Committed means past the start of the barrier on the pit road's side of it.
+			var offset := car.lateral * track.pit_side - track.half_width
+			var need := TrackGenerator.PIT_GAP if u < TrackGenerator.PIT_TAPER + 6.0 else TrackGenerator.PIT_WALL_OFFSET + 0.5
+			if track.pit_wall_range(u) and offset > need and car.vx >= -0.5:
 				if u < box_u(car, cars) - 4.0:
 					car.pit_state = State.ENTRY
 				elif u < lane_end:
@@ -105,25 +109,14 @@ func drive(car: FormulaCarController, cars: Array) -> void:
 	car.speed_limit = 0.0
 	var u := track.pit_u(car.s)
 	var limiter := car.pit_auto_limiter or car.manual_limiter
-	var on_pit_side := car.lateral * track.pit_side > 0.0
 	if car.pit_state == State.NONE:
-		if car.manual_limiter and not car.pit_auto_limiter:
+		if car.manual_limiter and not car.pit_auto_limiter and track.in_pit_lane(car.s, car.lateral):
 			car.speed_limit = TrackGenerator.PIT_SPEED
-		var distance := distance_to_limit(car)
-		# Committing to the pit side with a stop requested: brake down to the limit in time.
-		if car.pit_request and (on_pit_side or car.pit_computer or distance < 90.0) and distance >= 0.0:
-			if car.pit_auto_limiter:
-				car.speed_limit = sqrt(TrackGenerator.PIT_SPEED * TrackGenerator.PIT_SPEED + 2.0 * APPROACH_DECEL * maxf(distance - LINE_MARGIN, 0.0))
-			# The assist takes the wheel just before the lane peels off the road.
-			if car.pit_assist and distance < TrackGenerator.PIT_TAPER + 45.0:
-				var peeling := u < TrackGenerator.PIT_TAPER or distance < TrackGenerator.PIT_TAPER + 18.0
-				var aim := _aim(car.s + 7.0, TrackGenerator.PIT_DRIVE_OFFSET) if peeling else track.pit_side * (track.half_width - 1.4)
-				_steer_to(car, aim, 7.0 + car.speed() * 0.22)
 		return
-	var lane_end := TrackGenerator.PIT_LENGTH - TrackGenerator.PIT_TAPER
+	var lane_end := TrackGenerator.PIT_LENGTH - TrackGenerator.PIT_EXIT_TAPER
 	var limit := 0.0
 	if limiter and u < lane_end + 4.0:
-		var ahead := maxf(TrackGenerator.PIT_TAPER - LINE_MARGIN - u, 0.0)
+		var ahead := maxf(TrackGenerator.PIT_LIMIT - LINE_MARGIN - u, 0.0)
 		limit = sqrt(TrackGenerator.PIT_SPEED * TrackGenerator.PIT_SPEED + 2.0 * APPROACH_DECEL * ahead)
 	var offset := TrackGenerator.PIT_DRIVE_OFFSET
 	var box := box_u(car, cars)
@@ -138,8 +131,8 @@ func drive(car: FormulaCarController, cars: Array) -> void:
 		var gone := u - box
 		if gone < 16.0 and gone > -8.0:
 			offset = lerpf(TrackGenerator.PIT_BOX_OFFSET, TrackGenerator.PIT_DRIVE_OFFSET, clampf(gone / 14.0, 0.0, 1.0))
-		if u > lane_end - 6.0:
-			offset = -2.6
+		# Down the exit road and back on to the track.
+		offset = lerpf(offset, -2.6, smoothstep(lane_end - 6.0, lane_end + 30.0, u))
 	car.speed_limit = limit
 	if car.pit_assist:
 		var cruise := limit if limit > 0.0 else 55.0

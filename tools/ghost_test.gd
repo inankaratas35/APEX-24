@@ -176,15 +176,15 @@ func _run() -> void:
 	# A car leaving the pits touches nobody until it is clear, whatever the ghost option says.
 	_new_race(2)
 	cars[7].pit_state = PitSystem.State.EXIT
-	_put(7, t.pit_s(225.0), t.pit_lateral(0.0), 22.0)
+	_put(7, t.pit_s(330.0), t.pit_lateral(6.0), 22.0)
 	race.pit.update(cars[7], cars, DT, true)
-	_put(7, t.pit_s(260.0), 0.0, 22.0)
+	_put(7, t.pit_s(365.0), 0.0, 22.0)
 	race.pit.update(cars[7], cars, DT, true)
-	_put(8, t.pit_s(261.0), 0.5, 60.0)
+	_put(8, t.pit_s(366.0), 0.5, 60.0)
 	_tick(3.0)
 	race._collide(range(cars.size()), true)
 	_check(cars[7].merging and not cars[7].ghost and cars[8].vx == 60.0, "a car leaving the pits passes through while overlapping")
-	_put(8, t.pit_s(290.0), 0.0, 60.0)
+	_put(8, t.pit_s(395.0), 0.0, 60.0)
 	_tick(0.1)
 	_check(not cars[7].merging, "and is solid again once clear")
 

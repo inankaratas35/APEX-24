@@ -29,7 +29,6 @@ static func put(race: Node, car: FormulaCarController, s: float, lateral: float,
 	car.vx = speed
 	car.ghost = false
 	car.merging = false
-	car.pit_computer = false
 	car.direct_steer = false
 	car.substeps = FormulaCarController.SUBSTEPS
 	car.throttle = 0.0

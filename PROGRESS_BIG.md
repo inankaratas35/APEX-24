@@ -11,7 +11,7 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 ## Aşamalar
 
 - [x] 1A. Gamepad yön tuşları, basılı tutarak sıfırlama, yarış menüsü (reset_test, pad_test)
-- [ ] 1B. Ayrı pit yolu, yanlışlıkla pite girme yok
+- [x] 1B. Ayrı pit yolu, yanlışlıkla pite girme yok (pit_entry_test: 10 pist, 50 geniş çıkış + 20 bilerek giriş)
 - [ ] 1C. Radmin VPN adresi öne
 - [ ] 1D. Tam Hayalet modu
 - [ ] 2.  Gerçek boyutta pistler (f1-circuits, MIT), tur sayıları ve süreleri
@@ -24,3 +24,5 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 
 - 1A: D-pad artık menu_up/down/left/right; reset_car = R veya D-pad yukarı BASILI (1,5 sn, race.gd). Sıfırlama host'ta doğrulanır, yol açılınca yapılır, 3 sn hayalet (devrilme ve YZ sıkışması da aynı yoldan).
 - 1A: L3 (hız sınırlayıcı) artık yalnız pit çevresinde açılır. Duraklatma menüsü odağı: hata yoktu (Godot bırakıyor), pad_test'e koruma eklendi.
+- 1B: pit yolu son virajın İÇ tarafında; 80 m ağız, 3 m çim + bariyer, otomatik pit yalnız bariyer başlangıcından sonra (offset >= PIT_GAP). Sabitler track_generator.gd; Aşama 2'de yeni pistlerde pit_entry_test tekrar koşulmalı. PIT_MOUTH_BEND: ağız dışa kıvrımda olmasın diye giriş kaydırılıyor.
+- 1B: yapay zekâ pite kendisi sürüyor (pit assist artık girişte direksiyona dokunmuyor).

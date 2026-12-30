@@ -36,7 +36,7 @@ func setup(generator: TrackGenerator, car_list: Array, local: int) -> void:
 	while u <= TrackGenerator.PIT_LENGTH:
 		var i := track.index_at(track.pit_start + u)
 		var away := Vector2(track.right[i].x, track.right[i].z).normalized() * track.pit_side
-		var open := clampf(minf(u, TrackGenerator.PIT_LENGTH - u) / TrackGenerator.PIT_TAPER, 0.0, 1.0)
+		var open := clampf(minf(u / TrackGenerator.PIT_TAPER, (TrackGenerator.PIT_LENGTH - u) / TrackGenerator.PIT_EXIT_TAPER), 0.0, 1.0)
 		_pit.append(_map(track.pos[i]) + away * 9.0 * open)
 		u += 10.0
 

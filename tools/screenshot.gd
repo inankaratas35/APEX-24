@@ -384,6 +384,13 @@ func _staged(race: Node, tag: String) -> void:
 		race.rig.camera.look_at(t.point_at(t.pit_s(t.length - 48.0), t.pit_side * 3.0))
 		await _frames(5)
 		await _capture(tag + "_paint")
+		# The mouth and the exit road from high up.
+		for view in [["mouth", TrackGenerator.PIT_TAPER * 0.6], ["exit", TrackGenerator.PIT_LENGTH - TrackGenerator.PIT_EXIT_TAPER]]:
+			var u: float = view[1]
+			race.rig.camera.global_position = t.point_at(t.pit_s(u - 55.0), t.pit_lateral(-4.0)) + Vector3.UP * 34.0
+			race.rig.camera.look_at(t.point_at(t.pit_s(u + 10.0), t.pit_lateral(2.0)))
+			await _frames(5)
+			await _capture(tag + "_" + view[0])
 	elif shot == "crew":
 		_clear_road(race)
 		var at: Transform3D = race.box_transform(car)
