@@ -22,7 +22,7 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
   - Düzeltildi: firkete virajındaki normal yavaşlık sarı bayrak çıkarıyordu (3 turda 23 kez)
   - [x] Diğer 9 pist: scripts/track/landscape.gd (ufuk halkası + bölgeye özgü yapılar), surroundings_test
   - Not: bu makinede bench aynı kodda 60-120 FPS oynuyor; FPS tablosu birkaç ölçümle yazılacak
-- [ ] 6.  Son kontrol, docs/big, FPS tablosu, VERSION 0.5.0, MORNING_REPORT_BIG.md (en son)
+- [x] 6.  Son kontrol, docs/big, VERSION 0.5.0, MORNING_REPORT_BIG.md; FPS tablosu kullanıcı isteğiyle atlandı
 
 ## Notlar
 
@@ -43,6 +43,8 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 
 - 6: mavi bayrak hatası düzeltildi (Aşama 4'ten): yol veren araç bir karede 7 m yana sıçrıyordu; tam yarışta araç başı 2,8-4,1 pit (bir araç 8). Şimdi düz yolda tarafını seçip bekliyor; 4 tam yarışta 1,6-1,8 pit (1-3). race_control_test "blue_flag": 40 noktada temas 3, geçiş 23 (eski: 22 temas).
 - 6: full_race_test fiziği her adımda bir kez ilerletiyor (parçalar gerçek oyundaki gibi uçuyor); tam yarış yaklaşık 35 dk sürer.
+
+- 6: yarış artık kazanandan sonra bir buçuk tur açık (eski 45 sn). v0.5.0 kullanıcı isteğiyle yayınlandı (big-world dalından, main birleştirilmedi).
 
 ### Tur süreleri (kuru, yapay zekânın en iyi uçan turu; 2026-12-30)
 
