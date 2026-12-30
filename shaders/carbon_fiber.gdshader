@@ -21,9 +21,9 @@ void fragment() {
 	float blur = clamp(fwidth(at.x) + fwidth(at.y) - 0.35, 0.0, 1.0);
 	vec2 cell = floor(at);
 	float weave = mix(step(2.0, mod(cell.x + cell.y, 4.0)), 0.5, blur);
-	ALBEDO = vec3(mix(0.014, 0.032, weave));
+	ALBEDO = vec3(mix(0.016, 0.027, weave));
 	vec3 maps = texture(car_maps, UV).rgb;
-	vec2 tilt = (weave > 0.5 ? vec2(0.07, -0.07) : vec2(-0.07, 0.07)) * (1.0 - blur);
+	vec2 tilt = (weave > 0.5 ? vec2(0.035, -0.035) : vec2(-0.035, 0.035)) * (1.0 - blur);
 	NORMAL_MAP = vec3(maps.rg + tilt, 1.0);
 	AO = mix(0.4, 1.0, maps.b);
 	AO_LIGHT_AFFECT = 0.3;

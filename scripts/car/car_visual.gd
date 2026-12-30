@@ -12,6 +12,17 @@ static var _shared: Dictionary = {}
 enum { ALWAYS, SPLIT, WHOLE }
 const HELMET_AT := Vector3(0.0, 0.73, 0.17)      # sunk into the cockpit, behind the wheel
 const HELM_AT := Vector3(0.0, 0.68, -0.31)
+const FLAP_AT := Vector3(0.0, 0.95, 2.26)
+const ACTUATOR_AT := Vector3(0.0, 0.905, 2.19)
+const SHOULDER := Vector3(0.185, 0.590, 0.235)    # mirrored for the left arm
+const HAND := Vector3(0.150, -0.030, 0.045)       # on the wheel, in its own frame
+const UPPER_ARM := 0.32
+const FORE_ARM := 0.31
+const ARM_PIVOT := 0.16      # where the wishbones meet the body, out from the centre line
+const ARM_SPAN := 0.48       # from there to the wheel
+## Where each team shape carries its sponsor: the pod's flank, the front wing tip.
+const POD_FLANK := [0.842, 0.638, 0.880]
+const TIP_LABEL := [Vector2(0.996, 0.21), Vector2(1.008, 0.135), Vector2(0.992, 0.22), Vector2(0.996, 0.17)]
 
 var driver_index := 0
 var design: Dictionary = {}          # a player's CarCustom design, or the team's paint
@@ -53,12 +64,27 @@ var _keyed: Array = []                  # [MeshInstance3D, mesh name] for every 
 var _merged: Array = []                 # the same for the two one-piece bodies
 var _gear_label: Label3D
 var brake_heat := 0.0            # 0 .. 1, drives the glow of the discs
+var shape: Array = [0, 0, 0]     # the team's nose, sidepods and wing tips
+var _susp: Array[Node3D] = []    # the wishbones of each corner, hinged at the body
+var _arm_nodes: Array = []       # [upper, fore] per side, left first
+var _link: Node3D                # the DRS push link
 var _flames: Array[MeshInstance3D] = []
 var _flame_time := 0.0
 var _last_gear := 1
 
 static func _materials() -> Dictionary:
 	if _shared.is_empty():
+		var metal := StandardMaterial3D.new()      # titanium
+		metal.albedo_color = Color(0.56, 0.52, 0.47)
+		metal.metallic = 1.0
+		metal.roughness = 0.34
+		var fabric := StandardMaterial3D.new()
+		fabric.vertex_color_use_as_albedo = true
+		fabric.roughness = 0.96
+		fabric.metallic_specular = 0.2
+		var rubber := StandardMaterial3D.new()
+		rubber.albedo_color = Color(0.018, 0.018, 0.020)
+		rubber.roughness = 0.88
 		var carbon := ShaderMaterial.new()
 		carbon.shader = CARBON
 		carbon.set_shader_parameter("car_maps", CarMeshBuilder.maps())
@@ -66,7 +92,7 @@ static func _materials() -> Dictionary:
 		tyre.shader = TYRE
 		tyre.set_shader_parameter("tread_normal", TextureFactory.normal_map("tread"))
 		var rim := StandardMaterial3D.new()
-		rim.albedo_color = Color(0.34, 0.35, 0.39)
+		rim.albedo_color = Color(0.66, 0.67, 0.72)
 		rim.metallic = 1.0
 		rim.roughness = 0.28
 		rim.vertex_color_use_as_albedo = true      # the centre lock is a different colour
@@ -113,7 +139,7 @@ static func _materials() -> Dictionary:
 		flame.albedo_texture = TextureFactory.soft_dot()
 		flame.albedo_color = Color(1.0, 0.55, 0.12, 0.95)
 		_shared = {"carbon": carbon, "tyre": tyre, "rim": rim, "suit": suit, "visor": visor, "blob": blob, "dark": dark,
-			"flame": flame, "rev_lights": _rev_lights(), "seat": seat, "gloves": gloves, "glass": glass, "screen": screen, "buttons": buttons}
+			"flame": flame, "rev_lights": _rev_lights(), "seat": seat, "metal": metal, "fabric": fabric, "rubber": rubber, "gloves": gloves, "glass": glass, "screen": screen, "buttons": buttons}
 	return _shared
 
 func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstance3D:
@@ -125,7 +151,7 @@ func _part(mesh: Mesh, material: Material, parent: Node3D = null) -> MeshInstanc
 
 ## A part of the model by name, which follows the car's level of detail.
 func _named(key: String, material: Material, parent: Node3D = null) -> MeshInstance3D:
-	var mi := _part(CarMeshBuilder.mesh(key, level), material, parent)
+	var mi := _part(CarMeshBuilder.mesh(key, level, shape), material, parent)
 	_keyed.append([mi, key])
 	return mi
 
@@ -135,9 +161,9 @@ func set_level(value: int) -> void:
 		return
 	level = value
 	for entry: Array in _keyed:
-		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.mesh(entry[1], level)
+		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.mesh(entry[1], level, shape)
 	for entry: Array in _merged:
-		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.whole(level)[entry[1]]
+		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.whole(level, shape).get(entry[1], ArrayMesh.new())
 
 func setup(index: int, custom: Dictionary = {}) -> void:
 	driver_index = index
@@ -157,6 +183,7 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	var data := RosterData.driver(index)
 	var team := RosterData.team_of(index)
 	var shared := _materials()
+	shape = CarMeshBuilder.shape(RosterData.TEAMS.find(team))
 
 	var paint := ShaderMaterial.new()
 	paint.shader = PAINT
@@ -179,48 +206,74 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		halo_material = _gloss(design["accent"], 0.4, 0.2)
 
 	_paint = paint
+	# The same colours without the lacquer, for camera housings and sensor pods.
+	var matte: ShaderMaterial = paint.duplicate()
+	matte.set_shader_parameter("finish", 1)
+	# The driver's overalls are dyed the car's colour; belts and padding are darkened in the mesh.
+	var fabric: StandardMaterial3D = shared["fabric"].duplicate()
+	fabric.albedo_color = design["primary"] if design["custom"] else team["primary"]
+	var looks := {"paint": paint, "matte": matte, "carbon": shared["carbon"], "metal": shared["metal"],
+		"fabric": fabric, "glass": shared["glass"], "rubber": shared["rubber"]}
 	var official: bool = not design["custom"]
-	var split: Array[GeometryInstance3D] = [_named("paint", paint), _named("carbon", shared["carbon"])]
+	var split: Array[GeometryInstance3D] = []
+	for key: String in CarMeshBuilder.keys("body_"):
+		split.append(_named(key, looks[CarMeshBuilder.material_of(key)]))
 	var halo := _named("halo", halo_material)
 	if official:
 		split.append(halo)        # carbon like the rest, so it is part of the one mesh
-	_named("suit", shared["suit"])
-	_named("seat", shared["seat"])
+	split.append(_named("halo_metal", shared["metal"]))
 
 	parts = DestructibleCarSystem.new(self)
 	_holders.clear()
 	_holders.resize(DamageModel.COUNT)
-	# zone: [hinge point, [mesh, material], ...]
-	var carbon: Material = shared["carbon"]
+	# zone: [hinge point, part names starting with]
 	var layout := {
-		DamageModel.Zone.FRONT_WING_L: [Vector3(-0.1, 0.18, -2.7), ["fw_l_paint", paint], ["fw_l_carbon", carbon], ["fw_l_plate", paint]],
-		DamageModel.Zone.FRONT_WING_R: [Vector3(0.1, 0.18, -2.7), ["fw_r_paint", paint], ["fw_r_carbon", carbon], ["fw_r_plate", paint]],
-		DamageModel.Zone.NOSE: [Vector3(0, 0.36, -1.45), ["nose_paint", paint], ["nose_carbon", carbon]],
-		DamageModel.Zone.REAR_WING: [Vector3(0, 0.45, 2.2), ["rw_paint", paint], ["rw_carbon", carbon]],
-		DamageModel.Zone.SIDEPOD_L: [Vector3(-0.4, 0.3, -0.4), ["pod_l_paint", paint], ["pod_l_carbon", carbon]],
-		DamageModel.Zone.SIDEPOD_R: [Vector3(0.4, 0.3, -0.4), ["pod_r_paint", paint], ["pod_r_carbon", carbon]],
-		DamageModel.Zone.ENGINE_COVER: [Vector3(0, 0.5, 0.3), ["cover_paint", paint], ["cover_carbon", carbon]],
-		DamageModel.Zone.FLOOR: [Vector3(0, 0.2, 1.7), ["diffuser_carbon", carbon]],
-		DamageModel.Zone.WHEEL_FL: [Vector3(-0.2, 0.33, CarMeshBuilder.FRONT_Z), ["susp_fl", carbon]],
-		DamageModel.Zone.WHEEL_FR: [Vector3(0.2, 0.33, CarMeshBuilder.FRONT_Z), ["susp_fr", carbon]],
-		DamageModel.Zone.WHEEL_RL: [Vector3(-0.2, 0.33, CarMeshBuilder.REAR_Z), ["susp_rl", carbon]],
-		DamageModel.Zone.WHEEL_RR: [Vector3(0.2, 0.33, CarMeshBuilder.REAR_Z), ["susp_rr", carbon]],
+		DamageModel.Zone.FRONT_WING_L: [Vector3(-0.1, 0.18, -2.7), "fw_l_"],
+		DamageModel.Zone.FRONT_WING_R: [Vector3(0.1, 0.18, -2.7), "fw_r_"],
+		DamageModel.Zone.NOSE: [Vector3(0, 0.36, -1.45), "nose_"],
+		DamageModel.Zone.REAR_WING: [Vector3(0, 0.45, 2.2), "rw_"],
+		DamageModel.Zone.SIDEPOD_L: [Vector3(-0.4, 0.3, -0.4), "pod_l_"],
+		DamageModel.Zone.SIDEPOD_R: [Vector3(0.4, 0.3, -0.4), "pod_r_"],
+		DamageModel.Zone.ENGINE_COVER: [Vector3(0, 0.5, 0.3), "cover_"],
+		DamageModel.Zone.FLOOR: [Vector3(0, 0.2, 1.7), "floor_"],
 	}
 	for zone: int in layout:
 		var spec: Array = layout[zone]
 		var hinge := _breakable(spec[0])
 		_holders[zone] = hinge.get_child(0)
-		for k in range(1, spec.size()):
-			split.append(_named(spec[k][0], spec[k][1], _holders[zone]))
+		for key: String in CarMeshBuilder.keys(spec[1]):
+			split.append(_named(key, looks[CarMeshBuilder.material_of(key)], _holders[zone]))
 		parts.add(zone, hinge)
-	_named("pod_l_glass", shared["glass"], _holders[DamageModel.Zone.SIDEPOD_L])
-	_named("pod_r_glass", shared["glass"], _holders[DamageModel.Zone.SIDEPOD_R])
+
+	# Each corner's wishbones hinge where they meet the body and follow their wheel.
+	_susp.clear()
+	for i in 4:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var z := CarMeshBuilder.FRONT_Z if i < 2 else CarMeshBuilder.REAR_Z
+		var zone := DamageModel.Zone.WHEEL_FL + i
+		var hinge := _breakable(Vector3(side * 0.2, 0.33, z))
+		_holders[zone] = hinge.get_child(0)
+		var pivot := Node3D.new()
+		pivot.position = Vector3(side * ARM_PIVOT, 0.34, z)
+		_holders[zone].add_child(pivot)
+		var back := Node3D.new()
+		back.position = -pivot.position
+		pivot.add_child(back)
+		for key: String in CarMeshBuilder.keys("susp_%s_" % ["fl", "fr", "rl", "rr"][i]):
+			_named(key, looks[CarMeshBuilder.material_of(key)], back)
+		_susp.append(pivot)
+		parts.add(zone, hinge)
 
 	_flap = Node3D.new()
-	_flap.position = Vector3(0, 0.95, 2.26)
+	_flap.position = FLAP_AT
 	_flap.rotation.x = -0.6
 	_holders[DamageModel.Zone.REAR_WING].add_child(_flap)
-	_named("flap", paint, _flap)
+	for key: String in CarMeshBuilder.keys("flap_"):
+		_named(key, looks[CarMeshBuilder.material_of(key)], _flap)
+	_link = Node3D.new()
+	_holders[DamageModel.Zone.REAR_WING].add_child(_link)
+	_named("drs_link", shared["metal"], _link)
+	_pose_link()
 
 	_led_material = ShaderMaterial.new()
 	_led_material.shader = LED
@@ -263,13 +316,22 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		pivot.add_child(mirror)
 		var spin := Node3D.new()
 		mirror.add_child(spin)
-		_tyres.append(_named(kind + "_tyre", shared["tyre"], spin))
+		var tyre := _named(kind + "_tyre", shared["tyre"], spin)
+		_tyres.append(tyre)
 		_named(kind + "_rim", rim_material, spin).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Anodised centre locks: red on the right, blue on the left.
+		var nut := _named(kind + "_nut", _gloss(Color(0.55, 0.06, 0.05) if side > 0.0 else Color(0.05, 0.16, 0.6), 0.9, 0.3), spin)
+		nut.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var disc := _named(kind + "_disc", _disc_material, spin)
 		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_discs.append(disc)
-		# The caliper stands still while the wheel turns round it.
+		# The caliper and the duct stand still while the wheel turns round them.
 		_named(kind + "_caliper", caliper, mirror).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Mirrored rather than turned, so the scoop faces forward on both sides.
+		var cowl := Node3D.new()
+		cowl.scale.x = side
+		pivot.add_child(cowl)
+		_named(kind + "_duct", shared["carbon"], cowl).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_wheels.append(spin)
 		parts.add(DamageModel.Zone.WHEEL_FL + i, pivot)
 		if front:
@@ -278,6 +340,7 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	set_compound(TireSet.Compound.MEDIUM)
 	_build_wheel_details(shared)
 	_build_helmet(data, shared)
+	_build_arms(fabric)
 	_build_decals(data, team)
 
 	var shadow := PlaneMesh.new()
@@ -287,13 +350,18 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_blob = blob
 
-	var body := CarMeshBuilder.whole(level)
-	var dark := "carbon_halo" if official else "carbon"
-	var whole: Array[GeometryInstance3D] = [_part(body["paint"], paint), _part(body[dark], shared["carbon"])]
-	_merged = [[whole[0], "paint"], [whole[1], dark]]
+	var body := CarMeshBuilder.whole(level, shape)
+	var whole: Array[GeometryInstance3D] = []
+	for material: String in CarMeshBuilder.MATERIALS:
+		if not body.has(material):
+			continue
+		var key := "carbon_halo" if material == "carbon" and official else material
+		var node := _part(body[key], looks[material])
+		whole.append(node)
+		_merged.append([node, key])
 
 	_far = MeshInstance3D.new()
-	_far.mesh = CarMeshBuilder.far_mesh()
+	_far.mesh = CarMeshBuilder.far_mesh(shape)
 	_far.set_surface_override_material(0, paint)
 	_far.set_surface_override_material(1, shared["dark"])
 	add_child(_far)
@@ -467,6 +535,74 @@ func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	# Four helmet patterns: crest, double band, halo ring, twin fins.
 	_named("helmet_trim_%d" % clampi(int(data["helmet"]), 0, 3), trim, _helmet)
 
+func _build_arms(fabric: Material) -> void:
+	_arm_nodes.clear()
+	for side in 2:
+		var pair: Array[Node3D] = []
+		for key: String in ["arm_upper", "arm_fore"]:
+			var joint := Node3D.new()
+			add_child(joint)
+			_named(key, fabric, joint).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pair.append(joint)
+		_arm_nodes.append(pair)
+	_pose_arms()
+
+## Lays a metre-long part (along -z) from one point to another.
+func _stretch(node: Node3D, from: Vector3, to: Vector3) -> void:
+	var along := to - from
+	var long := maxf(along.length(), 0.01)
+	var up := Vector3.UP if absf(along.y) / long < 0.98 else Vector3.RIGHT
+	var basis := Basis.looking_at(along / long, up)
+	basis.z *= long
+	node.transform = Transform3D(basis, from)
+
+## Two-bone reach from each shoulder to its hand on the wheel, elbows out and down.
+func _pose_arms() -> void:
+	for i in _arm_nodes.size():
+		var side := -1.0 if i == 0 else 1.0
+		var shoulder := Vector3(side * SHOULDER.x, SHOULDER.y, SHOULDER.z)
+		var hand := _helm.transform * Vector3(side * HAND.x, HAND.y, HAND.z)
+		var reach := hand - shoulder
+		var d := clampf(reach.length(), 0.05, UPPER_ARM + FORE_ARM - 0.001)
+		var dir := reach.normalized()
+		var along := (UPPER_ARM * UPPER_ARM - FORE_ARM * FORE_ARM + d * d) / (2.0 * d)
+		var out := sqrt(maxf(UPPER_ARM * UPPER_ARM - along * along, 0.0))
+		var pole := Vector3(side, -0.8, 0.0)
+		var elbow := shoulder + dir * along + (pole - dir * pole.dot(dir)).normalized() * out
+		_stretch(_arm_nodes[i][0], shoulder, elbow)
+		_stretch(_arm_nodes[i][1], elbow, hand)
+
+func _pose_link() -> void:
+	_stretch(_link, ACTUATOR_AT, _flap.transform * Vector3(0.0, 0.012, 0.10))
+
+## For tests.
+func flap_angle() -> float:
+	return _flap.rotation.x
+
+func suspension_angle(wheel: int) -> float:
+	return _susp[wheel].rotation.z
+
+func arm_transform(side: int) -> Transform3D:
+	return (_arm_nodes[side][1] as Node3D).transform
+
+func disc_glow() -> float:
+	return _disc_material.emission_energy_multiplier
+
+## The materials on the car as it stands, by the words the parts are named with.
+func material_kinds() -> Array:
+	var out := {}
+	for entry: Array in _keyed:
+		if (entry[0] as MeshInstance3D).mesh.get_surface_count() == 0:
+			continue
+		var key: String = entry[1]
+		if key.ends_with("_tyre"):
+			out["rubber"] = true
+		elif key == "helmet_visor":
+			out["glass"] = true
+		else:
+			out[CarMeshBuilder.material_of(key)] = true
+	return out.keys()
+
 func _label(text: String, size: int, color: Color, pos: Vector3, rot: Vector3, pixel: float, zone: int = -1) -> void:
 	var l := Label3D.new()
 	l.text = text
@@ -497,12 +633,13 @@ func _build_decals(data: Dictionary, team: Dictionary) -> void:
 		for side in [-1.0, 1.0]:
 			_label(String(design["tag"]), 64, ink, Vector3(side * 0.546, 0.52, 2.28), Vector3(0, side * PI * 0.5, 0), 0.0020, DamageModel.Zone.REAR_WING)
 	for side in [-1.0, 1.0]:
-		_label(String(team["sponsor"]), 64, ink, Vector3(side * 0.842, 0.455, 0.02), Vector3(0, side * PI * 0.5, 0), 0.0023,
+		_label(String(team["sponsor"]), 64, ink, Vector3(side * POD_FLANK[shape[1]], 0.455, 0.02), Vector3(0, side * PI * 0.5, 0), 0.0023,
 			DamageModel.Zone.SIDEPOD_L if side < 0.0 else DamageModel.Zone.SIDEPOD_R)
 		_label(number, 96, ink, Vector3(side * 0.546, 0.74, 2.27), Vector3(0, side * PI * 0.5, 0), 0.0028, DamageModel.Zone.REAR_WING)
 		# Small made-up backers, as a real car collects them.
 		_label("APX", 48, ink, Vector3(side * 0.012, 0.745, 1.45), Vector3(0, side * PI * 0.5, 0), 0.0018, DamageModel.Zone.ENGINE_COVER)
-		_label("KVANT", 40, ink, Vector3(side * 0.998, 0.21, -2.62), Vector3(0, side * PI * 0.5, 0), 0.0017,
+		var tip: Vector2 = TIP_LABEL[shape[2]]
+		_label("KVANT", 40, ink, Vector3(side * tip.x, tip.y, -2.62), Vector3(0, side * PI * 0.5, 0), 0.0017,
 			DamageModel.Zone.FRONT_WING_L if side < 0.0 else DamageModel.Zone.FRONT_WING_R)
 
 func number_shown() -> int:
@@ -612,6 +749,7 @@ func update_visual(delta: float, speed: float, steer: float, drs_open: bool, led
 	_flap_angle = move_toward(_flap_angle, 1.0 if drs_open else 0.0, delta * 6.0)
 	if _flap != null:
 		_flap.rotation.x = lerpf(-0.6, -0.02, _flap_angle)
+		_pose_link()
 	if _led_material != null:
 		_led_material.set_shader_parameter("blink", 1.0 if led_on else 0.0)
 		_led_material.set_shader_parameter("brightness", 6.0 if led_on else 0.8)
@@ -631,9 +769,11 @@ func _animate_details(delta: float, car: FormulaCarController, steer: float) -> 
 		var height := CarMeshBuilder.WHEEL_R + float(car.wheel_travel[i]) + parts.drop(DamageModel.Zone.WHEEL_FL + i)
 		if absf(pivot.position.y - height) > 0.002:
 			pivot.position.y = height
+		_susp[i].rotation.z = (-1.0 if i % 2 == 0 else 1.0) * atan(float(car.wheel_travel[i]) / ARM_SPAN)
 	var turn := -clampf(steer * 5.0, -1.9, 1.9)
 	if absf(_helm.rotation.z - turn) > 0.01:
 		_helm.rotation.z = turn
+		_pose_arms()
 	var shown := str(car.gear)
 	if _gear_label.text != shown:
 		_gear_label.text = shown
