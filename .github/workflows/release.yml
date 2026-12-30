@@ -51,6 +51,9 @@ jobs:
 
       - name: Package
         run: |
+          # Licences of the data used go out with every copy.
+          cp THIRD_PARTY.md build/windows/THIRD_PARTY.txt
+          cp THIRD_PARTY.md build/linux/THIRD_PARTY.txt
           (cd build/windows && zip -9 -r ../APEX24-Windows.zip .)
           (cd build/linux && zip -9 -r ../APEX24-Linux.zip .)
 

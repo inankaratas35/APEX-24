@@ -606,6 +606,9 @@ func _staged(race: Node, tag: String) -> void:
 			await _frames(4)
 			await _capture(tag + view[0])
 		var board: Node3D = race._panels.get_child(0)
+		# The lamps blink: catch them lit.
+		race._panels._clock = 0.0
+		race._panels.show_state(race.control.flags, race.control.phase, 0.0)
 		race.rig.camera.global_position = board.global_position + board.global_basis * Vector3(0.0, 2.0, 9.0)
 		race.rig.camera.look_at(board.global_position + Vector3.UP * 1.8)
 		await _frames(4)
