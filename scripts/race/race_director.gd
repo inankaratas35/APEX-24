@@ -33,7 +33,8 @@ func setup(generator: TrackGenerator, car_list: Array, laps: int, rng_seed: int)
 	info.clear()
 	for car in cars:
 		info.append({"completed": -1, "next_cp": 0, "prev_s": car.s, "lap_start": 0.0, "best": INF, "last": 0.0,
-			"sector": 0, "sector_start": 0.0, "sectors": [0.0, 0.0, 0.0], "finished": false, "time": 0.0, "order": 999, "dnf": false})
+			"sector": 0, "sector_start": 0.0, "sectors": [0.0, 0.0, 0.0], "finished": false, "time": 0.0, "order": 999, "dnf": false,
+			"raw_time": 0.0, "invalid": false})
 
 func start_lights() -> void:
 	state = "lights"
@@ -94,10 +95,13 @@ func _track_car(i: int, authority: bool) -> void:
 	var lap_time: float = race_time - float(d["lap_start"])
 	d["lap_start"] = race_time
 	d["last"] = lap_time
-	d["best"] = minf(float(d["best"]), lap_time)
-	if lap_time < fastest_lap:
-		fastest_lap = lap_time
-		fastest_driver = cars[i].driver_index
+	# A lap with a track-limits mark against it counts, but not as a best one.
+	if not d["invalid"]:
+		d["best"] = minf(float(d["best"]), lap_time)
+		if lap_time < fastest_lap:
+			fastest_lap = lap_time
+			fastest_driver = cars[i].driver_index
+	d["invalid"] = false
 	lap_completed.emit(i, lap_time)
 	# Clients only time laps.  Their lap count comes from the host and can be one ahead of the
 	# interpolated car, so finishing is the host's call (sent as a "finish" event).
@@ -108,6 +112,7 @@ func _finish(i: int) -> void:
 	var d: Dictionary = info[i]
 	d["finished"] = true
 	d["time"] = race_time
+	d["raw_time"] = race_time
 	var order := 0
 	for other in info:
 		if other["finished"]:

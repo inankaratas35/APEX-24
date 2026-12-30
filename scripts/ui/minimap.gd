@@ -12,6 +12,7 @@ var _scale := 1.0
 var _origin := Vector2.ZERO
 var everyone := false               # full HUD: the whole field, not just those close by
 var accent := Color.WHITE
+var control: RaceControl
 const NEARBY := 220.0               # metres along the lap
 
 func setup(generator: TrackGenerator, car_list: Array, local: int) -> void:
@@ -48,6 +49,16 @@ func _draw() -> void:
 		return
 	draw_polyline(_outline, Color(0, 0, 0, 0.45), 5.0, true)
 	draw_polyline(_outline, Color(0.92, 0.92, 0.95, 0.9), 2.0, true)
+	# Flagged sectors are painted over the outline.
+	if control != null:
+		for sector in 3:
+			if control.flags[sector] == RaceControl.Flag.NONE and control.phase == RaceControl.Phase.GREEN:
+				continue
+			var from := _outline.size() * sector / 3
+			var to := mini(_outline.size() * (sector + 1) / 3 + 1, _outline.size())
+			draw_polyline(_outline.slice(from, to), Color(1.0, 0.82, 0.05), 3.5, true)
+		if control.safety_car.active:
+			draw_circle(_map(track.point_at(control.safety_car.s, control.safety_car.lateral)), 5.0, Color(1.0, 0.55, 0.0))
 	draw_circle(_map(track.pos[0]), 4.0, UiKit.RED)
 	draw_polyline(_pit, Color(0, 0, 0, 0.5), 4.0, true)
 	draw_polyline(_pit, Color(0.1, 0.9, 1.0), 2.0, true)

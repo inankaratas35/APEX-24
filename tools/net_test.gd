@@ -17,6 +17,7 @@ var _snapshots := 0
 var _done := false
 var _race_time := 0.0
 var _staged := false
+var _sc_step := 0
 var _seen: Dictionary = {}
 var _own_damaged := false
 var _finish_events: Dictionary = {}
@@ -88,6 +89,7 @@ func _physics_process(delta: float) -> void:
 func _stage(race: Node) -> void:
 	if _race_time < 12.0:
 		return
+	_stage_control(race)
 	var picks := _picks(race)
 	# A pile-up zone that follows one car, so clients see it ghosted.
 	var haunted: FormulaCarController = race.cars[picks[3]]
@@ -112,6 +114,23 @@ func _stage(race: Node) -> void:
 				car.damage.zones[DamageModel.Zone.FRONT_WING_L] = 0.2
 				car.apply_condition()
 
+## A Safety Car period, called and then ended by the host, for the clients to follow.
+func _stage_control(race: Node) -> void:
+	if _sc_step == 0 and _race_time > 30.0:
+		_sc_step = 1
+		var leader: FormulaCarController = race.cars[race.director.order()[0]]
+		race.control.force_crash(fposmod(leader.s + race.track.length * 0.5, race.track.length))
+		if race.control.phase == RaceControl.Phase.SC:
+			var pace: RaceControl.Pace = race.control.safety_car
+			pace.active = true
+			pace.leading = true
+			pace.s = fposmod(leader.s + 60.0, race.track.length)
+			pace.speed = 30.0
+	elif _sc_step == 1 and _race_time > 50.0:
+		_sc_step = 2
+		if race.control.phase == RaceControl.Phase.SC:
+			race.control._end_neutral()
+
 ## Four AI cars by grid index, the same on every peer.
 func _picks(race: Node) -> Array:
 	var ai: Array = []
@@ -129,6 +148,13 @@ func _observe(race: Node) -> void:
 	if _race_time < 12.0:
 		return
 	var picks := _picks(race)
+	if race.control.phase == RaceControl.Phase.SC and race.control.safety_car.active and race.control.safety_car.s > 0.0:
+		_seen["safety_car"] = true
+	if _seen.has("safety_car") and race.control.phase == RaceControl.Phase.GREEN:
+		_seen["restart"] = true
+	for entry: Array in race.control.log:
+		if entry[0] == "sc_out":
+			_seen["sc_message"] = true
 	if race.cars[picks[0]].damage.zones[DamageModel.Zone.REAR_WING] < 0.5:
 		_seen["damage"] = true
 	if race.cars[picks[1]].tyres.compound == TireSet.Compound.HARD:
@@ -161,10 +187,12 @@ func _check_results() -> void:
 		unique[r["driver"]] = true
 	var ok := results.size() == 24 and unique.size() == 24 and finished >= 22
 	if role != "host":
-		var wanted := ["damage", "tyre", "pit", "ghost", "own_damage", "own_repair", "design"]
+		var wanted := ["damage", "tyre", "pit", "ghost", "own_damage", "own_repair", "design", "safety_car", "restart", "sc_message"]
 		if int(GameState.config.get("ghost_rule", 0)) == SmartGhostDirector.Rule.FULL:
 			# No pile-up zones in a full ghost room, and nothing to touch on any machine.
 			wanted.erase("ghost")
+			for key: String in ["safety_car", "restart", "sc_message"]:
+				wanted.erase(key)
 			print("NET TEST client full ghost, touches=%d" % _touches)
 			ok = ok and _touches == 0
 		var missing := wanted.filter(func(k: String) -> bool: return not _seen.has(k))

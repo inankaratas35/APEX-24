@@ -15,8 +15,8 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 - [x] 1C. Radmin VPN adresi öne (address_test; lobide her adres ayrı kopyala düğmesi)
 - [x] 1D. Tam Hayalet modu (full_ghost_test 24 araç 5 tur 0 temas; net full 1+2 temas 0)
 - [x] 2.  Gerçek boyutta pistler (f1-circuits, MIT), tur sayıları ve süreleri (track, laptime 30/30, race_length, full_race, load ≤11 sn)
-- [ ] 3.  Gerçekçi araç modeli (parça parça generate_f1_car)
-- [ ] 4.  Yarış kontrolü: bayraklar, VSC, Safety Car, cezalar
+- [x] 3.  Gerçekçi araç modeli (tools/f1car/, model_test, 4 inceleme turu; ~280k/30k/9k/3k üçgen)
+- [x] 4.  Yarış kontrolü (race_control_test, net_test ağda SC, net_full)
 - [ ] 5.  Monte Azur çevresi (sonra diğer 9 pist)
 - [ ] 6.  Son kontrol, docs/big, FPS tablosu, VERSION 0.5.0, MORNING_REPORT_BIG.md (en son)
 
@@ -32,6 +32,10 @@ Blender: %LOCALAPPDATA%\Programs\Blender\blender-5.2.6-windows-x64\blender.exe
 - 2: tur süresi = plan_corner 0.94 / plan_brake 0.88 (yapay zekâ profili aracın fiziğinden), en-az-bükülme yarış çizgisi, COTA ve Silverstone için grip/wing. Testler zemini açarken width_half'ı da büyütmeli.
 - 2: pit 360 m; 12 takım garajı (her biri 2 araçlık, ikinci araç arkada bekler). Ayrıca yapılmadı: 24 ayrı garaj.
 - 2: AŞAMA 4 için: pist sınırı ihlali = dört teker dışarıda (araç merkezi half + 1,0 m ötesi). `car.off_track` merkezden 0,2 m'de tetiklenir (zemin fiziği için); yapay zekâ Interlagos/Monaco'da 0,5 m'ye kadar taşıyor, ihlal sayılmamalı.
+
+- 3: parça adları "<grup>_<malzeme>[_v<n>]"; takım şekli CarMeshBuilder.shape(team). Doku pişirme GPU'da ~10 dk (CPU ~18 dk). --no-bake yalnız ağ biçimlendirme içindir.
+- 4: scripts/race/race_control.gd (host). Basit modda ceza yok, yalnız bayrak + pist sınırı uyarısı. "Hatalı çıkış": 5 ışık yanıkken gaza yeni basmak (araçlar ışıklar sönene dek yerinde durduğu için böyle tanımlandı). Yeniden başlamada lider çizgiyi geçince herkes için geçiş serbest (gerçekte her araç kendi geçişinden sonra).
+- 4: yolda kalan sürülebilir araç yol kenarına alınır, hurda araç kaldırılır. YZ bayrak için yumuşak fren yapar (sert fren startta zincirleme çarpma yapıyordu).
 
 ### Tur süreleri (kuru, yapay zekânın en iyi uçan turu; 2026-12-30)
 

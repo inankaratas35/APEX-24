@@ -69,7 +69,11 @@ static func build(v: VBoxContainer, setter: Callable, editable: bool) -> void:
 	for control in [track, laps, sky, difficulty, damage]:
 		control.disabled = not editable
 	var ghost := UiKit.option([Loc.t("ghost_smart"), Loc.t("ghost_pileup"), Loc.t("ghost_off"), Loc.t("ghost_full")], int(config.get("ghost_rule", 0)), func(i: int) -> void: setter.call("ghost_rule", i))
-	for control in [equal, fill, ghost]:
+	var safety := UiKit.option([Loc.t("off"), Loc.t("sc_few"), Loc.t("sc_normal")], int(config.get("safety_car", 2)), func(i: int) -> void: setter.call("safety_car", i))
+	safety.name = "SafetyCar"
+	var rules := UiKit.option([Loc.t("off"), Loc.t("rules_simple"), Loc.t("rules_full")], int(config.get("rules", 1)), func(i: int) -> void: setter.call("rules", i))
+	rules.name = "Rules"
+	for control in [equal, fill, ghost, safety, rules]:
 		control.disabled = not editable
 	v.add_child(UiKit.row(Loc.t("track"), track, 230))
 	v.add_child(UiKit.row(Loc.t("laps"), laps, 230))
@@ -82,6 +86,8 @@ static func build(v: VBoxContainer, setter: Callable, editable: bool) -> void:
 	v.add_child(UiKit.row(Loc.t("ai_fill"), fill, 230))
 	v.add_child(UiKit.row(Loc.t("damage_system"), damage, 230))
 	v.add_child(UiKit.row(Loc.t("ghost_option"), ghost, 230))
+	v.add_child(UiKit.row(Loc.t("safety_car_option"), safety, 230))
+	v.add_child(UiKit.row(Loc.t("rules_option"), rules, 230))
 	# Each player's own choice, so it stays editable for lobby guests.
 	var tyres: Array = [Loc.t("tyre_auto")]
 	for i in 5:

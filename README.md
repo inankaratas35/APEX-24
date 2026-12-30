@@ -93,6 +93,12 @@ size, and whether it shakes on a hard knock.
   car about to ram another without braking; the car being rammed stays solid. **Pile-ups only** and **Off**
   are two more. Nobody is ghosted off the start. **Full ghost** turns contact off altogether: cars pass through
   each other on track and in the pits (walls stay solid), and nearby cars turn translucent.
+- **Race control** (decided by the host): yellow and double-yellow flags by sector, green, red, blue,
+  black-and-white and chequered, on lamp boards, the HUD and the map. A stuck car brings a virtual Safety Car,
+  a blocked road the real one, which joins from the pit lane, collects the field and comes in with a lap's
+  notice. Settings: Safety Car off / few / normal, rules off / simple (flags and warnings) / full (penalties
+  for track limits, collisions that are plainly someone's fault, passing under flags, pit speeding and jump
+  starts, served at a stop or added at the flag). Full ghost rooms get yellow flags only.
 - **Car customiser** (Garage): team paint or your own design with six patterns, four finishes, colours,
   number, three-letter tag, helmet and an aero setup (balanced / high downforce / low drag). Saved to
   `user://custom_car.cfg` and seen by everyone online.
@@ -136,6 +142,7 @@ godot --path . res://tools/load_test.tscn                          # every circu
 godot --headless --path . res://tools/pit_entry_test.tscn          # who gets taken into the pits
 godot --headless --path . res://tools/reset_test.tscn              # holding to get back on the track
 godot --headless --path . res://tools/full_ghost_test.tscn         # no contact at all for five laps
+godot --headless --path . res://tools/race_control_test.tscn       # flags, Safety Car, limits, penalties
 godot --headless --path . res://tools/address_test.tscn            # which address the room hands out
 godot --headless --path . res://tools/handling_test.tscn           # real keyboard and gamepad events
 godot --headless --path . res://tools/corner_test.tscn             # turning radius, hairpins and S-bends
@@ -178,6 +185,8 @@ The trees, leaf textures and advert boards (all brands invented) come from
 `blender --background --factory-startup --python tools/generate_scenery.py` into `assets/models/scenery/`.
 
 The car is modelled by code in Blender: `blender --background --factory-startup --python tools/generate_f1_car.py`
-writes four detail levels to `assets/models/car/` (about 146k, 25k, 7k and 3k triangles) and bakes
-`car_maps.png` (panel-line normals and ambient occlusion). The results are committed, so playing and
-building need no Blender.
+writes four detail levels to `assets/models/car/` (about 280k, 30k, 9k and 3k triangles) and bakes
+`car_maps.png` (panel-line normals and ambient occlusion) on the graphics card when there is one.  Each part
+is its own module in `tools/f1car/`, and the twelve teams differ in nose, sidepods and front-wing tips.  The
+Safety Car comes from `tools/generate_safety_car.py`.  The results are committed, so playing and building
+need no Blender.

@@ -10,7 +10,7 @@ const SCENES := {
 	"results": "res://scenes/results.tscn",
 }
 
-var config := {"track": 0, "laps": 3, "lap_mode": "laps", "weather": "rain", "equal": false, "difficulty": 1, "ai_fill": true, "damage": 2, "ghost_rule": 0}
+var config := {"track": 0, "laps": 3, "lap_mode": "laps", "weather": "rain", "equal": false, "difficulty": 1, "ai_fill": true, "damage": 2, "ghost_rule": 0, "safety_car": 2, "rules": 1}
 ## Each entry: {"driver": int, "peer": int (0 = AI), "custom": design (players only)}
 var grid: Array[Dictionary] = []
 var local_driver := 0

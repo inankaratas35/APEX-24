@@ -5,6 +5,8 @@ extends Node
 ##       corner | pitentry | crew | debris | custom | troll | hud | light | follow |
 ##       assist (full ghost car ahead, back-to-track ring, race menu) | room (host lobby)
 ## aerial: the whole circuit from straight above, then three slanted views of it.
+## model: one car in a studio from the angles it is judged by; "track" is the driver.
+## safety: the Safety Car just ahead, its lamps lit, and a flag board beside the road.
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
 
@@ -131,7 +133,67 @@ func _hud(weather: String) -> void:
 			await _frames(50)
 			await _capture("%s_%s_%s" % [tag, state, view[0]])
 
+## One car on tarmac under a sky: [name, eye, target, field of view].
+const MODEL_VIEWS := [
+	["front", Vector3(0, 0.95, -6.6), Vector3(0, 0.42, 0), 32.0],
+	["rear", Vector3(0, 1.25, 6.8), Vector3(0, 0.45, 0), 32.0],
+	["side", Vector3(8.6, 0.85, -0.1), Vector3(0, 0.45, -0.1), 34.0],
+	["front34", Vector3(4.2, 2.1, -5.2), Vector3(0, 0.35, -0.2), 36.0],
+	["rear34", Vector3(-4.2, 2.2, 5.0), Vector3(0, 0.40, 0.2), 36.0],
+	["top", Vector3(0.001, 9.0, 0.0), Vector3(0, 0, -0.1), 34.0],
+	["wing", Vector3(1.75, 0.80, -4.0), Vector3(0.35, 0.22, -2.55), 34.0],
+	["wheel", Vector3(2.45, 0.75, -3.05), Vector3(0.78, 0.36, -1.80), 32.0],
+	["cockpit", Vector3(1.05, 1.75, -1.15), Vector3(0, 0.68, -0.10), 40.0],
+	["tail", Vector3(1.55, 0.95, 4.15), Vector3(0, 0.50, 2.0), 36.0],
+]
+
+func _model(driver: int) -> void:
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_SKY
+	env.environment.sky = Sky.new()
+	env.environment.sky.sky_material = ProceduralSkyMaterial.new()
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.environment.ssao_enabled = true
+	add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, 38, 0)
+	sun.light_energy = 1.3
+	sun.shadow_enabled = true
+	add_child(sun)
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(60, 60)
+	ground.mesh = plane
+	var tarmac := StandardMaterial3D.new()
+	tarmac.albedo_color = Color(0.16, 0.16, 0.17)
+	tarmac.roughness = 0.9
+	ground.material_override = tarmac
+	add_child(ground)
+	var car := CarVisual.new()
+	add_child(car)
+	car.setup(driver)
+	car.set_compound(TireSet.Compound.MEDIUM)
+	var camera := Camera3D.new()
+	add_child(camera)
+	camera.current = true
+	var views := MODEL_VIEWS.duplicate()
+	views.append(["tcam", CameraRig.TCAM_EYE, CameraRig.TCAM_EYE + Vector3(0, -tan(deg_to_rad(CameraRig.TCAM_PITCH)), -1.0), CameraRig.TCAM_FOV])
+	for view: Array in views:
+		camera.fov = view[3]
+		camera.position = view[1]
+		camera.look_at(view[2], Vector3.FORWARD if view[0] == "top" else Vector3.UP)
+		await _frames(8)
+		await _capture("model_%d_%s" % [driver, view[0]])
+	print("primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+
 func _run(track: int, weather: String) -> void:
+	if shot == "model":
+		await _model(track)
+		get_tree().quit()
+		return
 	if shot == "hud":
 		await _hud(weather)
 		get_tree().quit()
@@ -155,7 +217,7 @@ func _run(track: int, weather: String) -> void:
 		Net.host(24299)
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "room": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial"]
+	var staged := shot in ["assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial", "safety"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -499,6 +561,39 @@ func _staged(race: Node, tag: String) -> void:
 		race.rig.camera.look_at(car.position.lerp(slow.position, 0.4) + Vector3.UP * 0.3)
 		await _frames(3)
 		await _capture(tag + "_rammer")
+	elif shot == "safety":
+		_clear_road(race)
+		_drive_to(race, 160.0, 45.0)
+		var pace: RaceControl.Pace = race.control.safety_car
+		race.control.phase = RaceControl.Phase.SC
+		race.control.flags = [1, 1, 1]
+		pace.active = true
+		pace.leading = true
+		pace.lights = true
+		pace.s = 178.0
+		pace.lateral = t.line[t.index_at(178.0)]
+		for i in 40:
+			race._pace_car.show_state(t, pace, 1.0 / 60.0)
+			race._panels.show_state(race.control.flags, race.control.phase, 1.0 / 60.0)
+		race.hud.race_control("sc_out", -1, 0.0)
+		await _frames(40)
+		await _capture(tag + "_chase")
+		race.set_process(false)
+		race.rig.set_process(false)
+		race.rig.set_physics_process(false)
+		var at: Vector3 = race._pace_car.global_position
+		var basis := Basis(Vector3.UP, t.yaw_at(pace.s))
+		for view: Array in [["_front", Vector3(-3.2, 1.5, -5.6)], ["_rear", Vector3(3.0, 1.9, 5.4)], ["_side", Vector3(-6.2, 1.1, 0.0)]]:
+			race.rig.camera.global_position = at + basis * view[1]
+			race.rig.camera.look_at(at + Vector3.UP * 0.6)
+			race.rig.camera.fov = 48.0
+			await _frames(4)
+			await _capture(tag + view[0])
+		var board: Node3D = race._panels.get_child(0)
+		race.rig.camera.global_position = board.global_position + board.global_basis * Vector3(0.0, 2.0, 9.0)
+		race.rig.camera.look_at(board.global_position + Vector3.UP * 1.8)
+		await _frames(4)
+		await _capture(tag + "_panel")
 	elif shot == "debris":
 		_clear_road(race)
 		var s := 120.0

@@ -8,6 +8,8 @@ const CAUTIOUS_FOR := 25.0       # seconds from the lights in which the pack is 
 var car: FormulaCarController
 var pace := 0.93
 var no_contact := false          # full ghost: nothing to brake for, only room to spread into
+var control: RaceControl         # flags and the Safety Car, obeyed
+var index := 0                   # this car's place in the race's lists
 var _offset := 0.0
 var _stuck := 0.0
 var hazards: Array = []          # debris lying about: {id, s, lateral}
@@ -55,11 +57,15 @@ func _plan(cars: Array, line_d: float, limit: float, v: float) -> void:
 		var side: float = other.lateral - car.lateral
 		if gap > 5.8:
 			# Closing on the car ahead: move to the freer side.
-			if absf(other.lateral - (line_d + _offset)) < 2.4 and other.speed() < v + 6.0:
+			if absf(other.lateral - (line_d + _offset)) < 2.4 and other.speed() < v + 6.0 and not _held():
 				var pass_d: float = other.lateral - 2.9 if other.lateral > 0.0 else other.lateral + 2.9
 				_desired = clampf(pass_d, -limit, limit) - line_d
 		elif absf(side) < 3.2:
 			_desired = clampf(car.lateral - signf(side + 0.001) * 1.6, -limit, limit) - line_d
+
+## Under a yellow or behind the Safety Car nobody goes looking for a way past.
+func _held() -> bool:
+	return control != null and control.no_passing(index)
 
 ## Spinning, flying or crawling where it has no business to.
 func _in_trouble(other: FormulaCarController) -> bool:
@@ -164,6 +170,10 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 
 	_offset = move_toward(_offset, _desired, dt * 4.5)
 	var target_d := clampf(_leave_room(line_d + _offset), -limit, limit)
+	var blue := control != null and control.blue[index] != 0
+	if blue:
+		# Off the line, to the side that is free, and let them by.
+		target_d = clampf(line_d + (-3.5 if line_d > 0.0 else 3.5), -limit, limit)
 	if no_contact:
 		# Each keeps a line of its own, so the field does not drive as one car.
 		target_d = clampf(target_d + (fposmod(car.driver_index * 0.618034, 1.0) - 0.5) * 2.6, -limit, limit)
@@ -205,6 +215,14 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 	if _go_time < CAUTIOUS_FOR and not no_contact:
 		want *= 0.95
 	want = minf(want, follow_speed)
+	var unflagged := want
+	var flagged := false
+	if control != null:
+		var cap := minf(control.speed_cap(index, car.s), control.queue_speed(index))
+		flagged = cap < want
+		want = minf(want, cap)
+	if blue:
+		want *= 0.88
 	if pit_distance >= 0.0:
 		want = minf(want, sqrt(TrackGenerator.PIT_SPEED * TrackGenerator.PIT_SPEED + 2.0 * 8.0 * pit_distance))
 	if absf(car.lateral) > track.half_width and pit_distance < 0.0:
@@ -219,11 +237,16 @@ func update(cars: Array, dt: float, racing: bool) -> void:
 		car.throttle = 0.25 if error > -1.5 else 0.0
 		# Stamp on the brakes when it is the car ahead that demands it.
 		car.brake = 0.0 if error > -1.0 else clampf(-error * 0.35, 0.0, 1.0)
+		# Slowing for a flag is done gently: whoever is behind has to be able to do it too.
+		# But never less than the corner itself asks for.
+		if flagged:
+			var corner := 0.0 if unflagged - v > -1.0 else clampf((v - unflagged) * 0.35, 0.0, 1.0)
+			car.brake = maxf(corner, minf(car.brake, 0.35))
 	# Full lock and still running wide: more speed only pushes further, and the catch that
 	# follows is a weave.  Lift until the front tyres bite again.
 	if absf(car.steer_input) > 0.95 and v > 25.0:
 		car.throttle = minf(car.throttle, 0.1)
-	var straight := absf(track.curvature[ahead_i]) < 0.003
+	var straight := absf(track.curvature[ahead_i]) < 0.003 and not (control != null and control.neutral())
 	car.drs_request = straight
 	car.ers_request = straight and car.ers > 0.35
 

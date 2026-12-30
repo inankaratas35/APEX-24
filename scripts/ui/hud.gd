@@ -7,6 +7,8 @@ const EDGE := 20.0
 const SHAKE_TIME := 0.35
 const URGENT := 100              # finish, retirement, wrong way, lap calls
 const WELCOME := 40              # the track's name at the start gives way to anything else
+const CONTROL := 90              # race control: above everything but the finish and lap calls
+const CONTROL_TIME := 4.0
 
 var race: Node
 var _root: Control
@@ -22,6 +24,10 @@ var _sector: HudTiming
 var _map: Minimap
 var _turn: TurnIndicator
 var _ring: ResetRing
+var _flag: FlagChip
+var _said := ""                    # the latest word from race control
+var _said_kind := ""
+var _said_time := 0.0
 var _lights: HBoxContainer
 var _lamps: Array[Panel] = []
 var _banner := ""
@@ -72,8 +78,11 @@ func setup(race_node: Node) -> void:
 	_root.add_child(_turn)
 	_ring = ResetRing.new()
 	_root.add_child(_ring)
+	_flag = FlagChip.new()
+	_root.add_child(_flag)
 	_map = Minimap.new()
 	_map.setup(race.track, race.cars, race.local_index)
+	_map.control = race.control
 	_map.accent = accent
 	_root.add_child(_map)
 
@@ -129,6 +138,51 @@ func show_banner(text: String, seconds: float, priority: int = URGENT) -> void:
 	_banner_priority = priority
 	_banner_time = seconds
 
+## A message from race control: what concerns everyone, or this driver.
+func race_control(key: String, car: int, value: float) -> void:
+	if car >= 0 and car != race.local_index:
+		return
+	if key == "car_removed":
+		return
+	var words := Loc.t(key)
+	if words.contains("%d"):
+		words = words % int(value)
+	_said = words
+	_said_time = CONTROL_TIME
+	_said_kind = {"flag_yellow": "yellow", "flag_double_yellow": "double", "flag_green": "green", "flag_red": "red",
+		"flag_blue": "blue", "vsc_out": "sc", "vsc_end": "green", "sc_out": "sc", "sc_in": "sc", "pen_added": "chequered"}.get(key, "warn")
+
+## The flag that is out where this driver is, and its words.
+func _flag_now(delta: float) -> void:
+	var control: RaceControl = race.control
+	var me: FormulaCarController = race.local_car()
+	_said_time = maxf(_said_time - delta, 0.0)
+	var kind := ""
+	var words := ""
+	var owed := control.penalty_pending(race.local_index)
+	match control.phase:
+		RaceControl.Phase.VSC:
+			kind = "sc"
+			words = "%s   %+.1f" % [Loc.t("vsc_short"), control.delta[race.local_index]]
+		RaceControl.Phase.SC:
+			kind = "sc"
+			words = Loc.t("sc_in" if control.safety_car.coming_in else "sc_short")
+		RaceControl.Phase.RED:
+			kind = "red"
+			words = Loc.t("flag_red")
+		_:
+			var sector: int = control.flags[control.sector_of(me.s)]
+			if sector != RaceControl.Flag.NONE:
+				kind = "double" if sector == RaceControl.Flag.DOUBLE_YELLOW else "yellow"
+				words = Loc.t("slow_down")
+			elif control.blue[race.local_index] != 0:
+				kind = "blue"
+				words = Loc.t("flag_blue")
+	if owed > 0.0:
+		words = (words + "   " if words != "" else "") + Loc.t("penalty_owed") % int(owed)
+		kind = kind if kind != "" else "warn"
+	_flag.show_flag(kind, words, delta)
+
 ## The big message on screen right now.
 func alert_text() -> String:
 	return _alert.current()
@@ -152,7 +206,7 @@ func visible_rects() -> Dictionary:
 			if card == _alert:
 				height = 40.0 if not _alert.current().contains("\n") else 60.0
 			out[name] = Rect2(card.home * _root.scale.x, Vector2(card.size.x, height) * _root.scale.x)
-	for entry in [["map", _map], ["turn", _turn]]:
+	for entry in [["map", _map], ["turn", _turn], ["flag", _flag]]:
 		var control: Control = entry[1]
 		if control.visible:
 			out[entry[0]] = Rect2(control.position * _root.scale.x, control.size * _root.scale.x)
@@ -191,12 +245,15 @@ func _place(screen: Vector2) -> void:
 	_lights.position = Vector2((w - 346.0) * 0.5, 100)
 	_ring.position = Vector2((w - _ring.size.x) * 0.5, h * 0.52)
 	_alert.home = Vector2((w - _alert.size.x) * 0.5, 172.0 if _lights.visible else 102.0)
+	_flag.position = Vector2((w - _flag.size.x) * 0.5, _alert.home.y + 66.0)
 
 ## The most important of the things there are to say.
 func _message() -> Array:
 	var messages: Array = _pit.alerts()
 	if _banner_time > 0.0 and _banner != "":
 		messages.append([_banner_priority, _banner, Color.WHITE])
+	if _said_time > 0.0:
+		messages.append([CONTROL, _said, FlagChip.COLOURS.get(_said_kind, Color.WHITE)])
 	var best: Array = [0, "", Color.WHITE]
 	for message: Array in messages:
 		if message[0] > best[0]:
@@ -226,6 +283,7 @@ func refresh(delta: float) -> void:
 	_damage.refresh(delta)
 	_tyre.refresh(delta, full)
 	_pit.refresh(delta)
+	_flag_now(delta)
 	var message := _message()
 	_alert.refresh(delta, message[1], message[2])
 	_turn.refresh()
@@ -261,6 +319,7 @@ func refresh(delta: float) -> void:
 			card.visible = false
 		_turn.visible = false
 		_map.visible = false
+		_flag.visible = false
 	else:
 		_map.visible = true
 

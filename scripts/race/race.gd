@@ -30,6 +30,9 @@ var debris: DebrisPool
 var guide: RacingLineRenderer
 var pit: PitSystem
 var ghosts: SmartGhostDirector
+var control: RaceControl
+var _pace_car: SafetyCarVisual
+var _panels: FlagPanels
 var contacts := ContactSolver.new()
 var touches := 0                 # car to car contacts so far, for tests and statistics
 var damage_mode: int = DamageModel.Mode.STANDARD
@@ -140,6 +143,20 @@ func _ready() -> void:
 		if authority and Net.is_active():
 			Net.broadcast_event({"type": "debris_gone", "slot": slot}))
 
+	control = RaceControl.new()
+	control.setup(track, director, cars, config)
+	control.debris = track_debris
+	control.said.connect(_on_race_control)
+	if visuals:
+		_pace_car = SafetyCarVisual.new()
+		add_child(_pace_car)
+		_panels = FlagPanels.new()
+		add_child(_panels)
+		_panels.build(track)
+	for i in cars.size():
+		if ais[i] != null:
+			_brief(ais[i], i)
+
 	driver_input = DriverInput.new()
 	add_child(driver_input)
 	rig = CameraRig.new()
@@ -188,6 +205,8 @@ func _on_wall_impact(hit: float, local: Vector2, car: FormulaCarController) -> v
 
 ## Two cars touched: the solver has moved them; this is the damage, noise and sparks.
 func _on_car_contact(hit: Dictionary) -> void:
+	if authority:
+		control.on_contact(hit)
 	var a: FormulaCarController = hit["a"]
 	var b: FormulaCarController = hit["b"]
 	var approach: float = hit["approach"]
@@ -289,6 +308,21 @@ func _new_ai(car: FormulaCarController) -> AIDriverController:
 	var ai := AIDriverController.new(car, GameState.config["difficulty"])
 	ai.no_contact = no_contact()
 	return ai
+
+## Computer drivers are told what race control says.
+func _brief(ai: AIDriverController, i: int) -> void:
+	ai.control = control
+	ai.index = i
+
+func _on_race_control(key: String, car: int, value: float) -> void:
+	if authority and Net.is_active():
+		Net.broadcast_event({"type": "control", "key": key, "car": car, "value": value})
+	_announce(key, car, value)
+
+## Puts a race control message on screen.
+func _announce(key: String, car: int, value: float) -> void:
+	if hud != null:
+		hud.race_control(key, car, value)
 
 func local_car() -> FormulaCarController:
 	return cars[local_index]
@@ -445,6 +479,7 @@ func sim_step(delta: float) -> void:
 	if autopilot:
 		if ais[local_index] == null:
 			ais[local_index] = _new_ai(me)
+			_brief(ais[local_index], local_index)
 		ais[local_index].update(cars, delta, racing)
 	else:
 		_update_reset_button(delta)
@@ -461,6 +496,13 @@ func sim_step(delta: float) -> void:
 		_step_client(delta, racing)
 
 	director.update(delta, authority)
+	control.update(delta, authority)
+	if _pace_car != null:
+		if not authority:
+			# Between snapshots it is carried on at its own speed.
+			control.safety_car.s = fposmod(control.safety_car.s + control.safety_car.speed * delta, track.length)
+		_pace_car.show_state(track, control.safety_car, delta)
+		_panels.show_state(control.flags, control.phase, delta)
 	if authority:
 		if Net.is_active():
 			_snap_clock += delta
@@ -619,6 +661,7 @@ func _send_snapshots() -> void:
 	var body := StreamPeerBuffer.new()
 	for i in cars.size():
 		SnapshotBuffer.write_car(body, cars[i], director.info[i]["completed"], director.info[i]["finished"])
+	control.write(body)
 	for p in Net.players:
 		if p == 1 or not Net.loaded.has(p):
 			continue
@@ -648,6 +691,7 @@ func _on_snapshot(data: PackedByteArray) -> void:
 			_reconcile(state, ack)
 		else:
 			_buffers[i].push(state)
+	control.read(packet)
 
 ## Damage, tyres and pit state as the host reports them.
 func _apply_condition_state(i: int, state: Dictionary) -> void:
@@ -739,6 +783,10 @@ func _on_race_event(event: Dictionary) -> void:
 		"debris_gone":
 			if not authority:
 				track_debris.remove(int(event["slot"]))
+		"control":
+			if not authority:
+				control.log.append([String(event["key"]), int(event["car"])])
+				_announce(String(event["key"]), int(event["car"]), float(event["value"]))
 		"finish":
 			if not authority:
 				var d: Dictionary = director.info[event["car"]]
@@ -760,6 +808,7 @@ func _on_race_event(event: Dictionary) -> void:
 			if authority and i >= 0:
 				peers[i] = 0
 				ais[i] = _new_ai(cars[i])
+				_brief(ais[i], i)
 
 func _show_lights(n: int) -> void:
 	for i in track.start_lamps.size():
