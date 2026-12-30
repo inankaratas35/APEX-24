@@ -1,9 +1,10 @@
 extends CanvasLayer
 ## Race heads-up display.  Position, lap, speed, gear, rev lights and the map are always up;
-## damage, tyres, strategy, sector times and the corner arrow come when there is something to
-## say, and only one big message shows at a time.
+## damage, tyres, strategy and sector times come when there is something to say, and only one
+## big message shows at a time.  The mirror hangs at the top, everything else there under it.
 
 const EDGE := 20.0
+const MIRROR_TOP := 8.0
 const SHAKE_TIME := 0.35
 const URGENT := 100              # finish, retirement, wrong way, lap calls
 const WELCOME := 40              # the track's name at the start gives way to anything else
@@ -22,7 +23,7 @@ var _alert: HudAlert
 var _timing: HudTiming
 var _sector: HudTiming
 var _map: Minimap
-var _turn: TurnIndicator
+var mirror: RearMirror
 var _ring: ResetRing
 var _flag: FlagChip
 var _said := ""                    # the latest word from race control
@@ -73,9 +74,8 @@ func setup(race_node: Node) -> void:
 		card.accent = accent
 		_root.add_child(card)
 
-	_turn = TurnIndicator.new()
-	_turn.setup(race)
-	_root.add_child(_turn)
+	mirror = RearMirror.new()
+	_root.add_child(mirror)
 	_ring = ResetRing.new()
 	_root.add_child(_ring)
 	_flag = FlagChip.new()
@@ -206,7 +206,7 @@ func visible_rects() -> Dictionary:
 			if card == _alert:
 				height = 40.0 if not _alert.current().contains("\n") else 60.0
 			out[name] = Rect2(card.home * _root.scale.x, Vector2(card.size.x, height) * _root.scale.x)
-	for entry in [["map", _map], ["turn", _turn], ["flag", _flag]]:
+	for entry in [["map", _map], ["mirror", mirror], ["lights", _lights], ["flag", _flag]]:
 		var control: Control = entry[1]
 		if control.visible:
 			out[entry[0]] = Rect2(control.position * _root.scale.x, control.size * _root.scale.x)
@@ -237,14 +237,17 @@ func _place(screen: Vector2) -> void:
 	_timing.home = Vector2(EDGE, under)
 	_sector.home = Vector2(EDGE, under + (_timing.size.y + 6.0 if _timing.wanted else 0.0))
 	_map.position = Vector2(w - _map.size.x - EDGE, 12)
-	_turn.position = Vector2((w - _turn.size.x) * 0.5, 12)
 	_damage.home = Vector2(w - _damage.size.x - EDGE, 204)
 	_tyre.home = Vector2(w - _tyre.size.x - EDGE, 444)
 	_speed.home = Vector2((w - _speed.size.x) * 0.5, h - _speed.size.y - 6.0)
 	_pit.home = Vector2(w - _pit.size.x - EDGE, h - _pit.size.y - EDGE)
-	_lights.position = Vector2((w - 346.0) * 0.5, 100)
+	mirror.place(w, MIRROR_TOP, _root.scale.x)
+	# Messages hang just under the glass; without it they keep their old place.
+	var under_mirror := mirror.position.y + mirror.size.y + 10.0 if mirror.visible else 102.0
+	_lights.size = Vector2(346, 58)
+	_lights.position = Vector2((w - 346.0) * 0.5, under_mirror)
 	_ring.position = Vector2((w - _ring.size.x) * 0.5, h * 0.52)
-	_alert.home = Vector2((w - _alert.size.x) * 0.5, 172.0 if _lights.visible else 102.0)
+	_alert.home = Vector2((w - _alert.size.x) * 0.5, _lights.position.y + 72.0 if _lights.visible else under_mirror)
 	_flag.position = Vector2((w - _flag.size.x) * 0.5, _alert.home.y + 66.0)
 
 ## The most important of the things there are to say.
@@ -286,7 +289,6 @@ func refresh(delta: float) -> void:
 	_flag_now(delta)
 	var message := _message()
 	_alert.refresh(delta, message[1], message[2])
-	_turn.refresh()
 	_ring.show_state(race.reset_ring(), race.reset_waiting())
 	_map.everyone = full
 	_map.queue_redraw()
@@ -317,11 +319,13 @@ func refresh(delta: float) -> void:
 		for card: HudCard in [_position, _tower, _speed, _damage, _tyre, _pit, _alert, _timing, _sector]:
 			card.wanted = false
 			card.visible = false
-		_turn.visible = false
 		_map.visible = false
 		_flag.visible = false
 	else:
 		_map.visible = true
+	# Not while looking back anyway, nor while the driver is busy with the pit menu.
+	var glass: bool = Settings.mirror and mode != Settings.Hud.OFF and not race.rig.look_back and not _pit.menu_open()
+	mirror.refresh(delta, glass, me.visual if me.visual != null else me, race.env.environment if race.env != null else null)
 
 	_place(_screen if _screen != Vector2.ZERO else get_viewport().get_visible_rect().size)
 	for card: HudCard in [_position, _tower, _speed, _damage, _tyre, _pit, _alert, _timing, _sector]:

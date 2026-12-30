@@ -452,24 +452,6 @@ func _find_corners() -> void:
 			"end_s": ((origin + int(run[1])) % count) * step, "dir": -int(run[2]), "angle": angle, "speed": speed,
 			"level": level, "heavy": entry - speed > 22.0})
 
-## The next warned-about corner within `reach` metres of `s`, or the one being entered.
-## Returns {} or the corner with "distance" (0 once turning).
-func next_corner(s: float, reach: float) -> Dictionary:
-	var best := {}
-	var nearest := reach
-	for corner in corners:
-		var turning_for := fposmod(s - float(corner["start_s"]), length)
-		if turning_for <= fposmod(float(corner["apex_s"]) - float(corner["start_s"]), length):
-			var inside: Dictionary = corner.duplicate()
-			inside["distance"] = 0.0
-			return inside
-		var ahead := fposmod(float(corner["start_s"]) - s, length)
-		if ahead <= nearest:
-			nearest = ahead
-			best = corner.duplicate()
-			best["distance"] = ahead
-	return best
-
 func _find_drs_zones() -> void:
 	drs_zones.clear()
 	var runs: Array = []

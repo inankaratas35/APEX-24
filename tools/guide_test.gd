@@ -103,10 +103,8 @@ func _track(index: int) -> void:
 		_check(absf(ahead - b["metres"]) < 1.0 and absf(b["lateral"]) > hw, "%s: %d m board is %.0f m out" % [name, b["metres"], ahead])
 	_check(marked.size() >= 3, "%s: braking boards at only %d corners" % [name, marked.size()])
 
-	# HUD warning: seen inside 140 m, with the right hand and a falling distance.
+	# Each corner knows which way it turns.
 	for c in t.corners:
-		var seen := t.next_corner(fposmod(float(c["start_s"]) - 100.0, t.length), TurnIndicator.REACH)
-		_check(not seen.is_empty() and seen["distance"] <= 100.5, "%s: corner at %.0f m not announced 100 m out" % [name, c["start_s"]])
 		var i := t.index_at(c["apex_s"])
 		_check(int(c["dir"]) == -int(signf(t.curvature[i])), "%s: corner at %.0f m points the wrong way" % [name, c["start_s"]])
 

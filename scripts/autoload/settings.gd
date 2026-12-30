@@ -53,7 +53,7 @@ var pad_deadzone := 0.08          # left stick, 0 .. 0.3
 var pad_face_drive := false       # A/X drive the car, for pads without analogue triggers
 var steer_sensitivity := 1.0     # 0.5 .. 1.5
 var racing_line := 0             # RacingLineRenderer.Mode: full, corners only, off
-var turn_icon := true
+var mirror := true
 var start_tyre := -1             # TireSet.Compound, -1 chooses for the weather
 var pit_limiter_auto := true
 var pit_assist := true
@@ -76,7 +76,7 @@ func use_default_assists() -> void:
 	pit_assist = true
 	steer_sensitivity = 1.0
 	racing_line = 0
-	turn_icon = true
+	mirror = true
 	start_tyre = -1
 	camera_mode = 1
 	hud_mode = Hud.SIMPLE
@@ -120,7 +120,7 @@ func load_settings() -> void:
 	pit_assist = bool(c.get_value("assists", "pit_assist", pit_assist))
 	steer_sensitivity = clampf(float(c.get_value("assists", "steer_sensitivity", steer_sensitivity)), 0.5, 1.5)
 	racing_line = clampi(int(c.get_value("assists", "racing_line", racing_line)), 0, 2)
-	turn_icon = bool(c.get_value("assists", "turn_icon", turn_icon))
+	mirror = bool(c.get_value("video", "mirror", mirror))
 	start_tyre = clampi(int(c.get_value("game", "start_tyre", start_tyre)), -1, 4)
 	driver_index = clampi(int(c.get_value("game", "driver", driver_index)), 0, 23)
 	camera_mode = clampi(int(c.get_value("game", "camera", camera_mode)), 0, CameraRig.MODES.size() - 1)
@@ -159,7 +159,7 @@ func save_settings() -> void:
 	c.set_value("assists", "pit_assist", pit_assist)
 	c.set_value("assists", "steer_sensitivity", steer_sensitivity)
 	c.set_value("assists", "racing_line", racing_line)
-	c.set_value("assists", "turn_icon", turn_icon)
+	c.set_value("video", "mirror", mirror)
 	c.set_value("game", "start_tyre", start_tyre)
 	c.set_value("game", "camera", camera_mode)
 	c.set_value("hud", "mode", hud_mode)

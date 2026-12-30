@@ -38,6 +38,10 @@ func setup(race_node: Node) -> void:
 	add_child(_menu)
 	size = Vector2(300, 118)
 
+## True while the driver has the strategy card open or has just changed something on it.
+func menu_open() -> bool:
+	return pinned or _show_time > 0.0
+
 ## The D-pad.  The first press only opens the menu, so a stray one changes nothing.
 func navigate(rows: int, value: int) -> void:
 	var open: bool = _menu.visible

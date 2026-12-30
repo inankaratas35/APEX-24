@@ -4,7 +4,7 @@ Dal: `night` (`big-world` üstünden). Birleştirme, etiket, yayın YOK.
 Başlangıç: 2026-12-31 01:22. Bitiriş en geç 09:00'da başlar.
 
 ## Kaldığın yer
-Bölüm 1 bitti, bölüm 2 (dikiz aynası) üzerinde.
+Bölüm 1-2 bitti, bölüm 3 (hız göstergesi) üzerinde.
 
 ## Temel FPS (bölüm 1'den önce)
 `tools/bench.tscn -- 2,3 1 sunny` (Monte Azur, 24 araç, 1600x900, RTX 3070 Laptop), 3 koşu:
@@ -13,7 +13,7 @@ Bölüm 1 bitti, bölüm 2 (dikiz aynası) üzerinde.
 
 ## Bölümler
 - [x] 1. Çitler yola taşıyor (clearance_test 10 pist 0 ihlal; 10 pistte YZ turu 0 bariyer teması)
-- [ ] 2. Dikiz aynası (viraj uyarısı kalkar)
+- [x] 2. Dikiz aynası (viraj uyarısı kalktı; hud_test; FPS Orta ~118 / Yüksek ~99)
 - [ ] 3. Hız göstergesi
 - [ ] 4. Uydurma pilot ve takım adları
 - [ ] 5. Gerçekçi pilot
@@ -28,3 +28,5 @@ Bölüm 1 bitti, bölüm 2 (dikiz aynası) üzerinde.
 - 1: Daralmalar 30 m yerine 110 m'de, en dar yer 10 m (eski 9,4) — iki araç yan yana rahat sığsın.
 - 1: Çarpışma duvarı artık örnekler arasında da çizilen duvarla aynı yerde; pit duvarında aracın yanı duvarın yüzünde durur.
 - 1: Test (tools/clearance_test) pencereli çalışır: başsız motor MultiMesh konumlarını saklamıyor. Yalnız çit değil; DRS/fren tabelaları, pit burnu, kontrol direkleri, ışık direği, sponsor köprüsü, çim tutamları ve pit güvertesi de taşıyormuş, düzeltildi.
+- 2: Ayna kamerası arka kanadın hemen arkasında: kendi araç görüntüye hiç girmiyor. 30 Hz, FXAA, glow/SSR/SSAO/SDFGI kapalı, 260 m görüş.
+- 2: "Pit menüsü açık" = düğmeyle açılmış ya da az önce değiştirilmiş; yalnız pit isteği verilmişken (kart köşede dururken) ayna kalır.

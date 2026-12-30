@@ -208,7 +208,7 @@ const S := {
 	"racing_line": ["Yarış Çizgisi (gaz / fren blokları)", "Racing Line (throttle / brake blocks)"],
 	"line_full": ["Tam", "Full"],
 	"line_corners": ["Sadece Virajlar", "Corners Only"],
-	"turn_icon": ["Viraj Uyarı İkonu", "Upcoming Turn Icon"],
+	"mirror": ["Dikiz aynası", "Rear-view mirror"],
 	"pit_box_here": ["BURADA DUR\nPIT BOX", "STOP HERE\nPIT BOX"],
 	"crew_hello": ["Şef Düdük: Gel gel gel!", "Chief Whistle: Come on in!"],
 	"crew_start": ["Şef Düdük: PİT STOP ZAMANI!", "Chief Whistle: PIT STOP TIME!"],

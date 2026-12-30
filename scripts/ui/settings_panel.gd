@@ -111,7 +111,6 @@ func _driving_tab(v: VBoxContainer) -> void:
 	v.add_child(UiKit.row(Loc.t("racing_line"), UiKit.option([Loc.t("line_full"), Loc.t("line_corners"), Loc.t("off")], Settings.racing_line, func(i: int) -> void:
 		Settings.racing_line = i
 		Settings.save_settings())))
-	_switch(v, "turn_icon", Settings.turn_icon, func(on: bool) -> void: Settings.turn_icon = on)
 	v.add_child(UiKit.row(Loc.t("traction"), UiKit.option([Loc.t("tc_off"), Loc.t("medium"), Loc.t("tc_full")], Settings.traction, func(i: int) -> void:
 		Settings.traction = i
 		Settings.save_settings())))
@@ -183,6 +182,7 @@ func _general_tab(v: VBoxContainer) -> void:
 	v.add_child(UiKit.row(Loc.t("hud_scale"), UiKit.option(sizes.map(func(s: float) -> String: return "%d%%" % int(round(s * 100.0))), nearest, func(i: int) -> void:
 		Settings.hud_scale = sizes[i]
 		Settings.save_settings())))
+	_switch(v, "mirror", Settings.mirror, func(on: bool) -> void: Settings.mirror = on)
 	_switch(v, "hud_shake", Settings.hud_shake, func(on: bool) -> void: Settings.hud_shake = on)
 	_switch(v, "lens_drops", Settings.lens_drops, func(on: bool) -> void: Settings.lens_drops = on)
 

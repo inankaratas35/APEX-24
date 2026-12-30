@@ -92,7 +92,7 @@ func _run() -> void:
 	_wait(6.0)
 
 	# --- only what is needed ---
-	for name in ["position", "tower", "map", "speed"]:
+	for name in ["position", "tower", "map", "speed", "mirror"]:
 		_check(_shown(name), "%s is always there" % name)
 	for name in ["damage", "tyre", "pit", "alert", "timing", "sector"]:
 		_check(not _shown(name), "%s stays away from a healthy car" % name)
@@ -100,6 +100,54 @@ func _run() -> void:
 	# The widest it gets: two-digit place in a two-digit field must stop short of the lap.
 	hud._position.place = 24
 	_check(hud._position.place_end() < HudPosition.LAP_X - 4.0, "P24 /24 leaves room for the lap (%.0f of %.0f)" % [hud._position.place_end(), HudPosition.LAP_X])
+
+	# --- the mirror ---
+	_check(not _shown("turn"), "the corner arrow is gone")
+	for screen: Vector2 in [Vector2(1280, 720), Vector2(1600, 900), Vector2(1920, 1080), Vector2(2560, 1440), Vector2(3440, 1440)]:
+		hud.fit(screen)
+		_wait(0.3)
+		var glass: Rect2 = hud.visible_rects().get("mirror", Rect2())
+		_check(glass.size.x >= screen.x * 0.22 and glass.size.x <= screen.x * 0.25 and glass.size.x > glass.size.y * 3.5 \
+				and absf(glass.get_center().x - screen.x * 0.5) < 2.0 and glass.position.y < screen.y * 0.03, \
+				"a wide thin mirror top centre at %dx%d (%s)" % [screen.x, screen.y, glass])
+	hud.fit(Vector2(1600, 900))
+	# The start lights, race control's words and a message all make room for it.
+	# The lights are only ever up before the race, when no flag is flown.
+	hud.set_lights(3)
+	hud.show_banner(Loc.t("final_lap"), 30.0)
+	_layout(Vector2(1600, 900), "lights and message")
+	_layout(Vector2(1280, 720), "lights and message")
+	_check(_shown("lights") and _shown("alert") and _shown("mirror"), "with the mirror still up")
+	hud.lights_out()
+	race.control.blue[race.local_index] = 1
+	_layout(Vector2(1600, 900), "flag and message")
+	_layout(Vector2(1280, 720), "flag and message")
+	_check(_shown("flag") and _shown("alert"), "both up")
+	race.control.blue[race.local_index] = 0
+	hud.show_banner("", 0.0)
+	hud.fit(Vector2(1600, 900))
+	_wait(1.0)
+	var rear: RearMirror = hud.mirror
+	_check(rear.drawing() and rear.pixels().x <= 400, "drawn small (%s)" % rear.pixels())
+	race.rig.look_back = true
+	_wait(0.1)
+	_check(not _shown("mirror") and not rear.drawing(), "gone while looking back")
+	race.rig.look_back = false
+	hud.toggle_pit_menu()
+	_wait(0.5)
+	_check(not _shown("mirror"), "gone while the pit menu is open")
+	hud.toggle_pit_menu()
+	_wait(6.0)
+	_check(_shown("mirror"), "back when it closes")
+	Settings.mirror = false
+	_wait(0.1)
+	_check(not _shown("mirror") and not rear.drawing(), "switched off in the settings, not drawn at all")
+	Settings.save_settings()
+	Settings.mirror = true
+	Settings.load_settings()
+	_check(not Settings.mirror, "and that is remembered")
+	Settings.mirror = true
+	_wait(0.2)
 
 	# --- standings ---
 	var order: Array = race.director.order()
@@ -175,7 +223,7 @@ func _run() -> void:
 	_layout(Vector2(1600, 900), "full HUD")
 	Settings.hud_mode = Settings.Hud.OFF
 	_wait(0.5)
-	_check(hud.visible_rects().is_empty(), "off means off (%s)" % [hud.visible_rects().keys()])
+	_check(hud.visible_rects().is_empty() and not hud.mirror.drawing(), "off means off (%s)" % [hud.visible_rects().keys()])
 	Settings.hud_mode = Settings.Hud.SIMPLE
 	Settings.hud_scale = 1.3
 	_layout(Vector2(1600, 900), "large HUD")

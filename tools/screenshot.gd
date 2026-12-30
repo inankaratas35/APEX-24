@@ -9,6 +9,8 @@ extends Node
 ## safety: the Safety Car just ahead, its lamps lit, and a flag board beside the road.
 ## tour: the driver's view at ten places round the lap, the road cleared.
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
+## mirror: two cars close behind, one to the left and one to the right, seen with the HUD.
+## HUD_SIZE as for the hud shot.
 ## lap: the computer drives one flat-out lap alone; twelve T-cam views go on one sheet and
 ## every knock against a barrier is listed.  LAP=0.1,0.5 picks the places instead.
 ## HUD_SIZE=1920x1080 sets the window for the hud shot.
@@ -220,7 +222,7 @@ func _run(track: int, weather: String) -> void:
 		Net.host(24299)
 	var path: String = GameState.SCENES[{"menu": "menu", "garage": "garage", "setup": "setup", "lobby": "lobby", "room": "lobby", "results": "results"}.get(shot, "race")]
 	var scene: Node = load(path).instantiate()
-	var staged := shot in ["lap", "assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial", "safety", "tour"]
+	var staged := shot in ["mirror", "lap", "assist", "damage", "pit", "ghost", "corner", "pitentry", "crew", "debris", "troll", "light", "follow", "aerial", "safety", "tour"]
 	if shot == "race" or staged:
 		scene.autopilot = true
 		scene.end_enabled = false
@@ -618,6 +620,32 @@ func _staged(race: Node, tag: String) -> void:
 			await _frames(50)
 			await _capture(tag + "_%02d" % k)
 		print("fps ", Engine.get_frames_per_second(), " primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	elif shot == "mirror":
+		if OS.get_environment("HUD_SIZE") != "":
+			var wanted := OS.get_environment("HUD_SIZE").split("x")
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_size(Vector2i(int(wanted[0]), int(wanted[1])))
+		_clear_road(race)
+		var at := t.length * (float(OS.get_environment("MIRROR_AT")) if OS.get_environment("MIRROR_AT") != "" else 0.02)
+		_drive_to(race, at, 70.0)
+		var others: Array = range(race.cars.size()).filter(func(i: int) -> bool: return i != race.local_index)
+		# One 9 m back on the left, one 22 m back on the right.
+		for entry: Array in [[others[0], 9.0, -3.0], [others[1], 22.0, 3.2]]:
+			var other: FormulaCarController = race.cars[entry[0]]
+			var s: float = fposmod(at - entry[1], t.length)
+			other.s = s
+			other.idx = t.index_at(s)
+			other.place(t.point_at(s, entry[2]), t.yaw_at(s))
+			other.lateral = entry[2]
+		race.rig.set_target(car)
+		race.rig.mode = 1
+		race.rig.update_camera(1.0)
+		race.hud.show_banner("", 0.0)
+		# The computer driver's own tyre choice has just opened the pit card.
+		race.hud._pit._show_time = 0.0
+		race.hud._pit._last = ""
+		await _frames(90)
+		await _capture(tag + "_mirror")
 	elif shot == "lap":
 		await _lap(race, tag)
 	elif shot == "safety":
