@@ -10,6 +10,7 @@ const LED := preload("res://shaders/rain_led.gdshader")
 const SUIT := preload("res://shaders/driver_suit.gdshader")
 const DRIVER := "res://assets/models/driver/driver_%d.glb"
 const DRIVER_MAPS := "res://assets/models/driver/driver_maps.png"
+const LETTERING := 30.0           # metres: names, numbers and overalls cannot be made out beyond
 
 static var _shared: Dictionary = {}
 enum { ALWAYS, SPLIT, WHOLE }
@@ -390,7 +391,7 @@ func apply_lod() -> void:
 		if part == _far:
 			part.visibility_range_begin = distance
 		elif part != _blob:
-			part.visibility_range_end = minf(distance, 70.0) if part is Label3D else distance
+			part.visibility_range_end = minf(distance, LETTERING) if part is Label3D else distance
 			if part.has_meta("reach"):      # small things, each a draw of its own
 				part.visibility_range_end = minf(distance, float(part.get_meta("reach")))
 	# The wheel in the driver's hands is only ever seen from close by.
@@ -590,8 +591,7 @@ func _build_driver(team: Dictionary, shared: Dictionary) -> void:
 		mi.name = key
 		mi.material_override = looks[key]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if key != "suit":
-			mi.set_meta("reach", 18.0)
+		mi.set_meta("reach", LETTERING if key == "suit" else 18.0)     # past it only the helmet shows
 		if key != "helmet":
 			mi.layers = RearMirror.UNSEEN
 		_rig.add_child(mi)

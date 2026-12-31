@@ -215,6 +215,12 @@ func _run() -> void:
 	_check(absent.is_empty(), "the car wears all seven materials (missing %s)" % [absent])
 	_moving(car)
 	_driver(car)
+	# Every label is a draw of its own, on each of 24 cars: unreadable far off, so not drawn there.
+	Settings.gfx = Settings.PRESETS[3].duplicate()
+	car.apply_lod()
+	var far_labels := car.find_children("*", "Label3D", true, false).filter(func(n: Label3D) -> bool: return n.visibility_range_end > 30.0)
+	var suit: MeshInstance3D = car.driver_skeleton().find_child("suit", false, false)
+	_check(far_labels.is_empty() and suit.visibility_range_end <= 30.0, "lettering and overalls are left out past 30 m (%d labels further, suit %.0f m)" % [far_labels.size(), suit.visibility_range_end])
 	car.set_compound(TireSet.Compound.SOFT)
 	var damage := DamageModel.new()
 	damage.zones[DamageModel.Zone.FRONT_WING_L] = 0.0
