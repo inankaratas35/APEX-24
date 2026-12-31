@@ -1,6 +1,6 @@
 class_name RacingLineRenderer
 extends MultiMeshInstance3D
-## Blocks laid on the racing line: green for full throttle, yellow to ease off, red to brake.
+## Slim dashes laid on the racing line: green for full throttle, yellow to ease off, red to brake.
 ## Red also arrives early when this car is going too fast to make what is ahead.
 ## `plan`, `refresh` and `severity` work without a renderer.
 
@@ -8,14 +8,34 @@ enum Mode { FULL, CORNERS, OFF }
 enum { GO, EASE, BRAKE }
 
 const SPACING := 4.5
-const BLOCK := Vector2(1.1, 1.8)  # width and length of each block on the line
-const OPACITY := 0.32             # the tarmac shows through
+const BLOCK := Vector2(0.55, 3.3) # width and length of each dash on the line
+const OPACITY := 0.62             # at the heart of a dash; its edges fade out
 const ROUTE_LEAD := 300.0         # metres before the pit entry where the guide peels off
 const ROUTE_SPACING := 4.0
 const ROUTE_COLOR := Color("19e6ff")
 const HORIZON := 280.0           # metres ahead that react to the live speed
 const HARD_SHARE := 0.75         # of the usable braking: past this it cannot wait
 const SOFT_SHARE := 0.5
+## A dash with rounded ends and soft edges: brighter along its middle, the tarmac showing
+## through at its sides.
+const DASH := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
+uniform float opacity = 0.62;
+uniform vec2 half_size = vec2(0.275, 1.65);
+varying vec2 local;
+void vertex() {
+	local = VERTEX.xz;
+}
+void fragment() {
+	float r = half_size.x;
+	vec2 q = vec2(local.x, max(abs(local.y) - (half_size.y - r), 0.0));
+	float edge = 1.0 - smoothstep(r * 0.35, r, length(q));
+	float fade = 1.0 - smoothstep(230.0, 420.0, length(VERTEX));
+	ALBEDO = COLOR.rgb * 0.78;
+	ALPHA = COLOR.a * opacity * fade * edge;
+}
+"""
 const COLORS := [Color("00ff66"), Color("ffd500"), Color("ff2424")]
 const SHADER := """
 shader_type spatial;
@@ -231,8 +251,13 @@ func build(generator: TrackGenerator) -> void:
 	var flat := MeshUtil.begin()
 	var half := BLOCK * 0.5
 	MeshUtil.flat_quad(flat, [Vector3(-half.x, 0, -half.y), Vector3(half.x, 0, -half.y), Vector3(half.x, 0, half.y), Vector3(-half.x, 0, half.y)], Vector3.UP)
-	var see_through := material.duplicate() as ShaderMaterial
+	var dash := Shader.new()
+	dash.code = DASH
+	var see_through := ShaderMaterial.new()
+	see_through.shader = dash
+	see_through.render_priority = 1
 	see_through.set_shader_parameter("opacity", OPACITY)
+	see_through.set_shader_parameter("half_size", half)
 	var block := MeshUtil.commit(flat, see_through, false)
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
