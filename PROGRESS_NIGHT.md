@@ -4,7 +4,7 @@ Dal: `night` (`big-world` üstünden). Birleştirme, etiket, yayın YOK.
 Başlangıç: 2026-12-31 01:22. Bitiriş en geç 09:00'da başlar.
 
 ## Kaldığın yer
-Bölüm 1-6 bitti, bölüm 7 (kendi geliştirme turu) üzerinde.
+Bölüm 1-7 bitti, bitirişte (test, FPS, Windows sürümü, rapor).
 
 ## Temel FPS (bölüm 1'den önce)
 `tools/bench.tscn -- 2,3 1 sunny` (Monte Azur, 24 araç, 1600x900, RTX 3070 Laptop), 3 koşu:
@@ -18,7 +18,7 @@ Bölüm 1-6 bitti, bölüm 7 (kendi geliştirme turu) üzerinde.
 - [x] 4. Uydurma pilot ve takım adları
 - [x] 5. Gerçekçi pilot
 - [x] 6. Monte Azur binaları (riviera_test, clearance_test 1. pist 0 ihlal; gündüz/gece tur görüntüsü)
-- [ ] 7. Kendi zekânla geliştir
+- [x] 7. Kendi zekânla geliştir (stüdyo, podyum, tur rekorları, start ışıkları)
 - [ ] Bitiriş
 
 ## Kararlar
@@ -36,7 +36,7 @@ Bölüm 1-6 bitti, bölüm 7 (kendi geliştirme turu) üzerinde.
 - 5: FPS uyarısı: pilotlu/pilotsuz aynı (GPU ısınınca ikisi de ~%15 düşük); sonda big-world ile dönüşümlü ölçülecek.
 - 5: Pit ekibi insan figürü değil, senin V2.2'de istediğin özgün robot ikilisi; lego görünümlü insan olmadığı için değiştirmedim.
 - 6: Yola 60 m'den yakın binalar caddeye dönük ve ayrıntılı (girintili pencere, pervaz, panjur, balkon korkuluğu, kapı, dükkân cephesi, tente, 4 çatı tipi); 85 m'den uzakta sade kutuya geçer. Cam ayrı bir gölgelendirici: gündüz ayna gibi, gece pencerelerin üçte biri yanar.
-- 6: Ölçümde asıl yükün binalar değil hız göstergesi (her karede 1,3 ms) ve ayna olduğu çıktı: gösterge şekilleri tek gölgelendiriciye alındı, yazılar yalnız değişince çiziliyor; aynada seçilemeyen küçük şeyler (çim, seyirci, çit teli, pilot kolları) aynaya çizilmiyor, ayna 180 m görüyor.
+- 6: Ölçümde asıl yükün binalar değil hız göstergesi (her karede 1,3 ms) ve ayna olduğu çıktı: gösterge şekilleri tek gölgelendiriciye alındı, yazılar yalnız değişince çiziliyor; aynada seçilemeyen küçük şeyler (çim, seyirci, çit teli, pilot kolları) aynaya çizilmiyor, ayna 130 m görüyor.
 - 6: FPS: gece sürümü bir ara başlangıcın %73'üne düşmüştü; iyileştirmelerden sonra sıcak GPU ile tam turda Orta %88-92, High ~%90. Bu dizüstüde aynı kod 106-122 FPS arasında oynuyor (ısınma); 90 dakika dolduğu için bıraktım, gece sonunda yine ölçülecek.
 - 6: tools/bench.gd artık tohumlu ve BENCH_SECONDS=85 ile tam tur ölçebiliyor (14 sn'lik örnek, yapay zekâ çizgisi değişince pistin başka yerine denk geliyordu).
 
@@ -53,3 +53,6 @@ Bölüm 1-6 bitti, bölüm 7 (kendi geliştirme turu) üzerinde.
 10. Yapay zekâ savunması ve geçiş çeşitliliği sınırlı — 4 / 4
 
 - 7: Önce 1 ve 2 (risk 1) yapıldı: stüdyo duvarı (shaders/studio_wall), numaralı basamaklar, 2-1-3 sırası, pist adı, konfeti. Test: tools/showroom_test.
+- 7: 3 (ince çizgi) denendi ve geri alındı: daha önce saydam blok istenmişti, ground_test de bunu denetliyor.
+- 7: 4 yapıldı: rekor yalnız oyuncunun kendi sürdüğü, iptal edilmemiş turdan; pist başına kuru/yağmur ayrı. Test: tools/records_test.
+- 7: 5 yapıldı: beş çift lambalı panel, yolun üstüne taşmayacak boyda. 6-10 yapılmadı (bitiriş saati).

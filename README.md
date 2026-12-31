@@ -45,13 +45,13 @@ Or from a terminal: `godot --path .`
 
 Menus work entirely from the gamepad (A confirms, B goes back, LB / RB switch settings pages). Stick
 deadzone, steering sensitivity, vibration and a layout for pads without analogue triggers are in
-**Settings > Controller**. The racing line (full / corners only / off), the upcoming-corner arrow and the
-driving assists are in **Settings > Driving**. The starting tyre and ghost mode are chosen in race setup.
+**Settings > Controller**. The racing line (full / corners only / off), and the
+driving assists are in **Settings > Driving**; the rear-view mirror has its own switch. The starting tyre and ghost mode are chosen in race setup.
 
 ## On screen
 
-Only position, lap, speed, gear, rev lights and the map are always up. The damage card, the tyre card,
-the pit strategy panel, sector times and the corner arrow appear when there is something to say, and only
+Only position, lap, the speed dial, the rear-view mirror and the map are always up. The damage card, the tyre card,
+the pit strategy panel and sector times appear when there is something to say, and only
 one big message shows at a time. **Settings > General** offers a full, simple (default) or hidden HUD, its
 size, and whether it shakes on a hard knock.
 
@@ -60,7 +60,7 @@ size, and whether it shakes on a hard knock.
 - **Racing line:** see-through blocks on the road, green for full throttle, yellow to ease off, red to brake. Red
   comes earlier when you arrive too fast.
 - **Corners:** chevron walls on the outside of every turn, 150 / 100 / 50 m braking boards before the
-  heavy ones, and a HUD arrow with the distance.
+  heavy ones.
 - **Pit lane:** boards at 200 m and 100 m, painted entry lines, a **PIT ENTRY** board over the lane,
   a beacon over your stall and the lane on the minimap. Call **BOX BOX** and the racing line is replaced
   by a cyan guide from 300 m out, through the entry, down to 80 km/h and into your box.
@@ -165,7 +165,10 @@ godot --headless --path . res://tools/contact_test.tscn           # every accide
 godot --headless --path . res://tools/crash_stats.tscn            # airborne / spins / damage over ten races
 godot --path . res://tools/crash_shots.tscn -- <folder>           # picture sequence of each accident
 godot --headless --path . res://tools/custom_test.tscn             # car designs, aero presets
-godot --headless --path . res://tools/model_test.tscn              # car parts, triangle budgets, detail levels
+godot --headless --path . res://tools/model_test.tscn              # car and driver parts, triangle budgets, detail levels
+godot --path . res://tools/clearance_test.tscn                     # nothing built reaches over the road (needs a window)
+godot --headless --path . res://tools/records_test.tscn            # best laps kept per circuit
+godot --headless --path . res://tools/showroom_test.tscn           # studio and podium
 godot --headless --path . res://tools/net_test.tscn -- host 2      # plus two "-- client" processes
 godot --path . res://tools/bench.tscn                              # FPS on every preset
 ```
