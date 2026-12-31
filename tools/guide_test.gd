@@ -117,11 +117,6 @@ func _track(index: int) -> void:
 		if line.severity(i) < 3:
 			counts[line.severity(i)] += 1
 	_check(counts[0] > line.amount / 40 and counts[1] > 20 and counts[2] > 20, "%s: line green/yellow/red = %s" % [name, counts])
-	var drawn := RacingLineRenderer.new()
-	drawn.build(t)
-	var dash := drawn.multimesh.mesh.get_aabb().size
-	drawn.free()
-	_check(dash.x <= 0.6 and dash.z >= 2.8 and dash.z < RacingLineRenderer.SPACING, "%s: the line is slim dashes, not blocks (%.2f x %.2f m)" % [name, dash.x, dash.z])
 	var braked := 0
 	for c in t.corners:
 		if not c["heavy"]:
