@@ -114,6 +114,9 @@ func _run() -> void:
 	# The start lights, race control's words and a message all make room for it.
 	# The lights are only ever up before the race, when no flag is flown.
 	hud.set_lights(3)
+	var columns: Array = hud.light_columns()
+	var red: Array = columns.map(func(pair: Array) -> int: return pair.filter(func(lamp: Panel) -> bool: return (lamp.get_theme_stylebox("panel") as StyleBoxFlat).bg_color.r > 0.8).size())
+	_check(red == [2, 2, 2, 0, 0], "a gantry of five pairs, three lit (%s)" % [red])
 	hud.show_banner(Loc.t("final_lap"), 30.0)
 	_layout(Vector2(1600, 900), "lights and message")
 	_layout(Vector2(1280, 720), "lights and message")

@@ -5,6 +5,7 @@ extends CanvasLayer
 
 const EDGE := 20.0
 const MIRROR_TOP := 8.0
+const LIGHTS := Vector2(226, 88)
 const SHAKE_TIME := 0.35
 const URGENT := 100              # finish, retirement, wrong way, lap calls
 const WELCOME := 40              # the track's name at the start gives way to anything else
@@ -29,8 +30,8 @@ var _flag: FlagChip
 var _said := ""                    # the latest word from race control
 var _said_kind := ""
 var _said_time := 0.0
-var _lights: HBoxContainer
-var _lamps: Array[Panel] = []
+var _lights: PanelContainer       # the start gantry: five pairs of red lamps
+var _lamps: Array = []           # one pair per column
 var _banner := ""
 var _banner_time := 0.0
 var _banner_priority := URGENT
@@ -86,12 +87,21 @@ func setup(race_node: Node) -> void:
 	_map.accent = accent
 	_root.add_child(_map)
 
-	_lights = UiKit.hbox(14)
+	_lights = PanelContainer.new()
+	_lights.add_theme_stylebox_override("panel", UiKit.box(Color(0.03, 0.035, 0.05, 0.92), 14, 10))
+	var row := UiKit.hbox(14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_lights.add_child(row)
 	for i in 5:
-		var lamp := Panel.new()
-		lamp.custom_minimum_size = Vector2(58, 58)
-		_lights.add_child(lamp)
-		_lamps.append(lamp)
+		var column := UiKit.vbox(8)
+		row.add_child(column)
+		var pair: Array = []
+		for k in 2:
+			var lamp := Panel.new()
+			lamp.custom_minimum_size = Vector2(30, 30)
+			column.add_child(lamp)
+			pair.append(lamp)
+		_lamps.append(pair)
 	_root.add_child(_lights)
 	set_lights(0)
 	_lights.visible = false
@@ -125,7 +135,16 @@ func race_menu(rows: int, value: int) -> void:
 func set_lights(n: int) -> void:
 	_lights.visible = true
 	for i in 5:
-		_lamps[i].add_theme_stylebox_override("panel", UiKit.box(Color(1.0, 0.05, 0.03) if i < n else Color(0.08, 0.02, 0.02, 0.9), 29, 0))
+		var box := UiKit.box(Color(1.0, 0.05, 0.03) if i < n else Color(0.09, 0.02, 0.02), 15, 0)
+		if i < n:
+			box.shadow_color = Color(1.0, 0.1, 0.05, 0.55)    # the glow round a lit lamp
+			box.shadow_size = 9
+		for lamp: Panel in _lamps[i]:
+			lamp.add_theme_stylebox_override("panel", box)
+
+## The lamps of the start gantry, a pair per column.
+func light_columns() -> Array:
+	return _lamps
 
 func lights_out() -> void:
 	_lights.visible = false
@@ -254,12 +273,12 @@ func _place(screen: Vector2) -> void:
 	mirror.place(w, MIRROR_TOP, _root.scale.x)
 	# Messages hang just under the glass; without it they keep their old place.
 	var under_mirror := mirror.position.y + mirror.size.y + 10.0 if mirror.visible else 102.0
-	_lights.size = Vector2(346, 58)
-	_lights.position = Vector2((w - 346.0) * 0.5, under_mirror)
+	_lights.size = LIGHTS
+	_lights.position = Vector2((w - LIGHTS.x) * 0.5, under_mirror)
 	_ring.position = Vector2((w - _ring.size.x) * 0.5, h * 0.52)
 	# Narrow enough to stay between the corner cards.
 	_alert.size.x = minf(440.0, w - 2.0 * (EDGE + _position.size.x + 8.0))
-	_alert.home = Vector2((w - _alert.size.x) * 0.5, _lights.position.y + 72.0 if _lights.visible else under_mirror)
+	_alert.home = Vector2((w - _alert.size.x) * 0.5, _lights.position.y + LIGHTS.y + 14.0 if _lights.visible else under_mirror)
 	_flag.position = Vector2((w - _flag.size.x) * 0.5, _alert.home.y + 66.0)
 
 ## The most important of the things there are to say.
