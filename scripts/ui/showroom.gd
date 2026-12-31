@@ -2,6 +2,9 @@ class_name Showroom
 extends Node3D
 ## Studio scene with a turntable, used behind the menu, garage and podium.
 
+const WALL_RADIUS := 27.0
+const WALL_HEIGHT := 18.0
+
 var turntable: Node3D
 var camera: Camera3D
 var car: CarVisual
@@ -52,6 +55,23 @@ func _ready() -> void:
 	floor_node.mesh = floor_mesh
 	floor_node.position.y = -0.11
 	add_child(floor_node)
+	# A wall round the stage, so that there is no black void behind the cars.
+	var round_wall := CylinderMesh.new()
+	round_wall.top_radius = WALL_RADIUS
+	round_wall.bottom_radius = WALL_RADIUS
+	round_wall.height = WALL_HEIGHT
+	round_wall.radial_segments = 96
+	round_wall.cap_top = false
+	round_wall.cap_bottom = false
+	var painted := ShaderMaterial.new()
+	painted.shader = preload("res://shaders/studio_wall.gdshader")
+	painted.set_shader_parameter("height", WALL_HEIGHT)
+	round_wall.material = painted
+	var wall_node := MeshInstance3D.new()
+	wall_node.name = "Backdrop"
+	wall_node.mesh = round_wall
+	wall_node.position.y = WALL_HEIGHT * 0.5 - 0.2
+	add_child(wall_node)
 	turntable = Node3D.new()
 	add_child(turntable)
 	var disc := CylinderMesh.new()
@@ -61,6 +81,7 @@ func _ready() -> void:
 	disc.radial_segments = 64
 	disc.material = RoadBuilder.flat_material(Color(0.06, 0.06, 0.07), 0.2, 0.7)
 	var disc_node := MeshInstance3D.new()
+	disc_node.name = "Disc"
 	disc_node.mesh = disc
 	disc_node.position.y = -0.055
 	add_child(disc_node)
