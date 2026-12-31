@@ -77,6 +77,7 @@ func _chunk(mesh: Mesh, from: float, side: float) -> void:
 	mmi.multimesh = multi
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	mmi.layers = RearMirror.UNSEEN
 	add_child(mmi)
 
 ## Five blades leaning their own ways.  Normals point up so the tuft is lit like the ground,

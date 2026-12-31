@@ -129,6 +129,34 @@ func _run() -> void:
 	_wait(1.0)
 	var rear: RearMirror = hud.mirror
 	_check(rear.drawing() and rear.pixels().x <= 400, "drawn small (%s)" % rear.pixels())
+	# It draws the road behind again, shadows and all, so what cannot be made out in it is left out.
+	var unseen: int = RearMirror.UNSEEN
+	_check(rear.lens().cull_mask & unseen == 0, "the mirror skips the fine-detail layer")
+	var fences: Array = race.track.find_children("Fence*", "MeshInstance3D", true, false)
+	_check(not fences.is_empty() and fences.all(func(n: MeshInstance3D) -> bool: return n.layers == unseen), "fence wire is not in it (%d pieces)" % fences.size())
+	for kind: String in ["Crowd", "VergeGrass"]:
+		var parts := []
+		for owner_node in race.track.find_children("*", "Node3D", true, false):
+			if owner_node.get_script() != null and owner_node.get_script().get_global_name() == kind:
+				parts.append_array(owner_node.find_children("*", "MultiMeshInstance3D", true, false))
+		_check(not parts.is_empty() and parts.all(func(n: MultiMeshInstance3D) -> bool: return n.layers == unseen), "%s is not in it (%d pieces)" % [kind, parts.size()])
+	var suit: MeshInstance3D = race.cars[1].visual.driver_suit()
+	_check(suit.layers == unseen, "nor the drivers' arms")
+	var behind: CarVisual = race.cars[1].visual
+	var small: Array = behind._wheel_parts.duplicate()
+	for pivot: Node3D in behind._susp:
+		small.append_array(pivot.find_children("*", "MeshInstance3D", true, false))
+	_check(small.size() > 8 and small.all(func(n: VisualInstance3D) -> bool: return n.layers == unseen), "nor cockpit and suspension parts (%d)" % small.size())
+	_check(behind.find_children("*", "MeshInstance3D", true, false).any(func(n: MeshInstance3D) -> bool: return n.layers != unseen), "the body is")
+	# Its sky and light follow the weather without being made anew, which would stutter.
+	var kept: Environment = rear.lens().environment
+	var sky: Environment = race.env.environment
+	var was := sky.fog_density
+	sky.fog_density = 0.0123
+	_wait(1.2)
+	_check(rear.lens().environment == kept and is_equal_approx(kept.fog_density, 0.0123) and not kept.glow_enabled and not kept.ssr_enabled,
+			"one environment, kept up to date (%s %.4f)" % [rear.lens().environment == kept, rear.lens().environment.fog_density])
+	sky.fog_density = was
 	race.rig.look_back = true
 	_wait(0.1)
 	_check(not _shown("mirror") and not rear.drawing(), "gone while looking back")
@@ -272,6 +300,25 @@ func _run() -> void:
 	car.vx = 20.0
 	dial.refresh(DT, false)
 	_check(before.size() == 3 and before == dial.digit_positions(), "digits keep their places as the speed changes")
+	# It is on screen every frame, so it is cheap: its shapes are one shader, and its
+	# lettering is only drawn again when something written on it changes.
+	car.brake = 0.6
+	car.throttle = 0.25
+	car.rpm = 12500.0
+	car.ers = 0.4
+	for i in 40:
+		dial.refresh(DT, false)
+	var face: ShaderMaterial = dial.face().material
+	_check(is_equal_approx(face.get_shader_parameter("brake"), 0.6) and is_equal_approx(face.get_shader_parameter("throttle"), 0.25)
+			and is_equal_approx(face.get_shader_parameter("ers"), 0.4) and absf(float(face.get_shader_parameter("revs")) - 0.5) < 0.02,
+			"the arcs and bar follow the car through the shader")
+	var written := dial.writes
+	for i in 20:
+		dial.refresh(DT, false)
+	_check(dial.writes == written, "a steady dial writes nothing anew (%d)" % (dial.writes - written))
+	car.vx = 33.0
+	dial.refresh(DT, false)
+	_check(dial.writes > written, "a new speed is written")
 	car.brake = 0.0
 	car.vx = 0.0
 	# Room for it on every screen, at the largest HUD too, with every card out.

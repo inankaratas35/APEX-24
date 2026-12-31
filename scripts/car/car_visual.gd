@@ -264,7 +264,7 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 		back.position = -pivot.position
 		pivot.add_child(back)
 		for key: String in CarMeshBuilder.keys("susp_%s_" % ["fl", "fr", "rl", "rr"][i]):
-			_named(key, looks[CarMeshBuilder.material_of(key)], back)
+			_named(key, looks[CarMeshBuilder.material_of(key)], back).layers = RearMirror.UNSEEN
 		_susp.append(pivot)
 		parts.add(zone, hinge)
 
@@ -391,6 +391,8 @@ func apply_lod() -> void:
 			part.visibility_range_begin = distance
 		elif part != _blob:
 			part.visibility_range_end = minf(distance, 70.0) if part is Label3D else distance
+			if part.has_meta("reach"):      # small things, each a draw of its own
+				part.visibility_range_end = minf(distance, float(part.get_meta("reach")))
 	# The wheel in the driver's hands is only ever seen from close by.
 	for part in _wheel_parts:
 		part.visibility_range_end = minf(distance, 14.0)
@@ -493,6 +495,9 @@ func _build_wheel_details(shared: Dictionary) -> void:
 	_helm.add_child(_gear_label)
 	_wheel_parts.append(_leds)
 	_wheel_parts.append(_gear_label)
+	# Too small to make out in a mirror, and each a draw of its own.
+	for piece: VisualInstance3D in _wheel_parts:
+		piece.layers = RearMirror.UNSEEN
 
 	_flames.clear()
 	var glow := QuadMesh.new()
@@ -585,6 +590,10 @@ func _build_driver(team: Dictionary, shared: Dictionary) -> void:
 		mi.name = key
 		mi.material_override = looks[key]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if key != "suit":
+			mi.set_meta("reach", 18.0)
+		if key != "helmet":
+			mi.layers = RearMirror.UNSEEN
 		_rig.add_child(mi)
 		mi.skeleton = NodePath("..")
 		_driver_parts.append([mi, key])
@@ -613,7 +622,8 @@ func _build_driver(team: Dictionary, shared: Dictionary) -> void:
 		var reading := along if from.x > 0.0 else -along
 		var basis := Basis(reading, out.cross(reading).normalized(), out)
 		label.transform = rest.affine_inverse() * Transform3D(basis, from.lerp(to, 0.42) + out * 0.068)
-		label.visibility_range_end = 14.0
+		label.set_meta("reach", 12.0)
+		label.layers = RearMirror.UNSEEN
 		arm.add_child(label)
 	_pose_arms()
 

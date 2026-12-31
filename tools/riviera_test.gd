@@ -102,6 +102,17 @@ func _run() -> void:
 	var order := ["casino", "hairpin_hotel", "tunnel_hotel", "pool", "rascasse"]
 	var missing := order.filter(func(name: String) -> bool: return not r.landmarks.has(name))
 	_check(missing.is_empty(), "casino square, hairpin hotel, tunnel, pool and last corner (missing %s)" % [missing])
+	# The streets have real house fronts, turned to the road; their glass mirrors and lights up.
+	_check(r.street_places.size() >= 60, "roadside blocks with real fronts (%d)" % r.street_places.size())
+	var turned := 0
+	for tr: Transform3D in r.street_places:
+		var road: Vector3 = t.pos[t.nearest_index(tr.origin, -1)]
+		var to := Vector3(road.x - tr.origin.x, 0, road.z - tr.origin.z).normalized()
+		turned += 1 if (-tr.basis.z).normalized().dot(to) > 0.7 else 0
+	_check(turned >= r.street_places.size() * 0.95, "facing the street (%d of %d)" % [turned, r.street_places.size()])
+	var glassed: int = r.street_meshes.filter(func(m: ArrayMesh) -> bool: return m.get_surface_count() == 2 and m.surface_get_material(1) == r.glass).size()
+	_check(r.street_meshes.size() >= 8 and glassed == r.street_meshes.size(), "several fronts, each with glazing (%d of %d)" % [glassed, r.street_meshes.size()])
+	_check(r.glass.get_shader_parameter("night") == 0.0, "no lamps lit by day")
 	_check(r.watchers >= 600, "people on balconies and yachts (%d)" % r.watchers)
 	_check(took < 20.0, "builds in under 20 s (%.1f s)" % took)
 

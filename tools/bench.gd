@@ -1,6 +1,7 @@
 extends Node
 ## Real frame-rate benchmark: a 24-car heavy-rain race rendered at 1600x900 on every preset.
 ##   godot --path . res://tools/bench.tscn [-- <preset,preset> <track> <weather> <out.csv>]
+## BENCH_SECONDS=90 samples a whole lap: the fair way to compare two versions whose AI differs.
 ## BENCH_DEBRIS=1 first tears a piece off 18 cars, filling the debris pool for the whole sample.
 
 const WARMUP := 4.0
@@ -42,6 +43,7 @@ func _run() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 		GameState.config = {"track": track, "laps": 5, "weather": weather, "equal": false, "difficulty": 2, "ai_fill": true, "damage": 2}
+		seed(7)
 		GameState.grid = GameState.build_grid({1: 0}, true, 3)
 		var race: Node = load("res://scenes/race.tscn").instantiate()
 		race.autopilot = true
@@ -54,7 +56,7 @@ func _run() -> void:
 			for i in TrackDebrisManager.MAX:
 				race.track_debris.spawn(i % DamageModel.COUNT, race.cars[i])
 		await _frames(WARMUP)
-		var frames := await _frames(SAMPLE)
+		var frames := await _frames(float(OS.get_environment("BENCH_SECONDS")) if OS.get_environment("BENCH_SECONDS") != "" else SAMPLE)
 		var total := 0.0
 		for f in frames:
 			total += f

@@ -37,6 +37,7 @@ func add_stand(places: Array, shirts: Array) -> void:
 		mmi.position = centre
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mmi.layers = RearMirror.UNSEEN
 		add_child(mmi)
 		pair.append(mmi)
 	_stands.append(pair)

@@ -5,6 +5,8 @@ extends Node3D
 ## Everything here is our own design; nothing is named after a real business.
 
 const SEA := preload("res://shaders/sea.gdshader")
+const GLASS := preload("res://shaders/window_glass.gdshader")
+const DETAIL_LOD := 62.0      # inside this a roadside block shows its windows and balconies
 const SEA_LEVEL := 1.0
 const BED := -4.0
 const CHUNK := 220.0
@@ -28,6 +30,11 @@ var piers := 0
 var palms := 0
 var watchers := 0
 var sea_side := 0.0              # +1 or -1: which side of the tunnel looks at the water
+var glass: ShaderMaterial        # every window in town
+var street_places: Array = []    # where the roadside blocks with real fronts stand
+var street_meshes: Array = []    # their models
+var _panes: SurfaceTool          # glazing being gathered for the model under construction
+var _pane := 0                   # and the number of its next window
 var _rng := RandomNumberGenerator.new()
 var _ground: Callable
 var _crowd: Crowd
@@ -112,6 +119,9 @@ func build(track: TrackGenerator, ground: Callable, crowd: Crowd) -> void:
 	_paint.vertex_color_use_as_albedo = true
 	_paint.roughness = 0.75
 	_paint.vertex_color_is_srgb = true        # colours here are written as they should look
+	glass = ShaderMaterial.new()
+	glass.shader = GLASS
+	glass.set_shader_parameter("night", 1.0 if track.floodlit else 0.0)
 	_sea()
 	sea_side = seaward(t)
 	_quays()
@@ -210,6 +220,17 @@ func _scatter(mesh: Mesh, places: Array, colours: Array, range_end: float, range
 			mmi.visibility_range_begin = range_begin
 			_ranged.append([mmi, range_end, range_begin])
 		add_child(mmi)
+
+## Shadows without the thing itself: a stand-in for a model too fine to draw twice.
+func _shadow_only(mesh: Mesh, places: Array, range_end: float) -> void:
+	_scatter(mesh, places, [], range_end, 0.0, true)
+	var seen := get_child_count() - 1
+	while seen >= 0:
+		var node := get_child(seen) as MultiMeshInstance3D
+		if node == null or node.multimesh.mesh != mesh:
+			break
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		seen -= 1
 
 func _people(places: Array) -> void:
 	if _crowd == null or places.is_empty():
@@ -651,11 +672,268 @@ func _rascasse() -> void:
 
 # -- the town ----------------------------------------------------------
 
-## An apartment block: front (-Z) with balconies, other sides with windows.
+# -- glazing -----------------------------------------------------------
+
+func _begin_panes() -> void:
+	_panes = MeshUtil.begin()
+	_pane = 0
+
+## A pane of glass, numbered so that its lamp can be on while the next one's is off.  Only
+## its outer face is made: it faces away from the house along its thinnest side.
+func _glaze(at: Vector3, size: Vector3) -> void:
+	_panes.set_uv2(Vector2(_pane, 0))
+	_pane += 1
+	var out := Vector3(signf(at.x), 0, 0) if size.x < size.z else Vector3(0, 0, signf(at.z))
+	var across := Vector3(0, 0, size.z * 0.5) if size.x < size.z else Vector3(size.x * 0.5, 0, 0)
+	var up := Vector3(0, size.y * 0.5, 0)
+	var face := at + out * minf(size.x, size.z) * 0.5
+	MeshUtil.flat_quad(_panes, [face - across - up, face + across - up, face + across + up, face - across + up], out, Color.WHITE)
+
+## The painted model with its glazing as a second surface.
+func _glazed(st: SurfaceTool) -> ArrayMesh:
+	var mesh := _mesh(st)
+	if _pane > 0:
+		_panes.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, glass)
+	return mesh
+
+# -- roadside blocks ----------------------------------------------------
+
+## A wall in the plane z, facing -Z or +Z, with rectangular openings [x0, x1, y0, y1] left out.
+static func _pierced(st: SurfaceTool, z: float, out: float, x0: float, x1: float, y0: float, y1: float, holes: Array, color: Color) -> void:
+	var xs := [x0, x1]
+	for h: Array in holes:
+		xs.append(h[0])
+		xs.append(h[1])
+	xs.sort()
+	for i in xs.size() - 1:
+		var left: float = xs[i]
+		var right: float = xs[i + 1]
+		if right - left < 0.001:
+			continue
+		var mid := (left + right) * 0.5
+		var gaps := holes.filter(func(h: Array) -> bool: return mid > h[0] and mid < h[1])
+		gaps.sort_custom(func(a: Array, b: Array) -> bool: return a[2] < b[2])
+		var low := y0
+		for h: Array in gaps + [[0.0, 0.0, y1, y1]]:
+			var top: float = h[2]
+			if top - low > 0.001:
+				MeshUtil.flat_quad(st, [Vector3(left, low, z), Vector3(right, low, z), Vector3(right, top, z), Vector3(left, top, z)], Vector3(0, 0, out), color)
+			low = maxf(low, h[3])
+
+## The sides of an opening, going `depth` into the wall.
+static func _reveal(st: SurfaceTool, hole: Array, z: float, depth: float, color: Color) -> void:
+	var x0: float = hole[0]
+	var x1: float = hole[1]
+	var y0: float = hole[2]
+	var y1: float = hole[3]
+	var back := z + depth
+	MeshUtil.flat_quad(st, [Vector3(x0, y0, z), Vector3(x0, y0, back), Vector3(x0, y1, back), Vector3(x0, y1, z)], Vector3.RIGHT, color)
+	MeshUtil.flat_quad(st, [Vector3(x1, y0, z), Vector3(x1, y0, back), Vector3(x1, y1, back), Vector3(x1, y1, z)], Vector3.LEFT, color)
+	MeshUtil.flat_quad(st, [Vector3(x0, y1, z), Vector3(x1, y1, z), Vector3(x1, y1, back), Vector3(x0, y1, back)], Vector3.DOWN, color)
+	MeshUtil.flat_quad(st, [Vector3(x0, y0, z), Vector3(x1, y0, z), Vector3(x1, y0, back), Vector3(x0, y0, back)], Vector3.UP, color)
+
+## A louvred shutter thrown open beside its window.
+static func _shutter(st: SurfaceTool, x: float, y0: float, y1: float, z: float, color: Color) -> void:
+	MeshUtil.box(st, Vector3(x, (y0 + y1) * 0.5, z - 0.035), Vector3(0.52, y1 - y0, 0.05), Basis.IDENTITY, color)
+	var rung := y0 + 0.14
+	while rung < y1 - 0.08:
+		MeshUtil.flat_quad(st, [Vector3(x - 0.21, rung, z - 0.063), Vector3(x + 0.21, rung, z - 0.063),
+			Vector3(x + 0.21, rung + 0.06, z - 0.063), Vector3(x - 0.21, rung + 0.06, z - 0.063)], Vector3(0, 0, -1), color.darkened(0.35))
+		rung += 0.16
+
+## A slab on brackets with an iron railing: posts, a handrail and upright bars.
+static func _balcony(st: SurfaceTool, x: float, y: float, z: float, width: float, trim: Color) -> void:
+	var iron := Color(0.10, 0.11, 0.13)
+	MeshUtil.box(st, Vector3(x, y - 0.07, z - 0.6), Vector3(width, 0.14, 1.2), Basis.IDENTITY, trim)
+	for side: float in [-1.0, 1.0]:
+		MeshUtil.box(st, Vector3(x + side * (width * 0.5 - 0.3), y - 0.3, z - 0.25), Vector3(0.14, 0.32, 0.5), Basis.IDENTITY, trim.darkened(0.12))
+		MeshUtil.box(st, Vector3(x + side * (width * 0.5 - 0.02), y + 1.0, z - 0.6), Vector3(0.04, 0.05, 1.2), Basis.IDENTITY, iron)
+	MeshUtil.box(st, Vector3(x, y + 1.0, z - 1.17), Vector3(width, 0.06, 0.06), Basis.IDENTITY, iron)
+	MeshUtil.box(st, Vector3(x, y + 0.12, z - 1.17), Vector3(width, 0.04, 0.04), Basis.IDENTITY, iron)
+	var bars := int(width / 0.3)
+	for i in bars + 1:
+		var bx := x - width * 0.5 + 0.02 + i * (width - 0.04) / bars
+		MeshUtil.flat_quad(st, [Vector3(bx - 0.012, y, z - 1.18), Vector3(bx + 0.012, y, z - 1.18),
+			Vector3(bx + 0.012, y + 1.0, z - 1.18), Vector3(bx - 0.012, y + 1.0, z - 1.18)], Vector3(0, 0, -1), iron)
+
+## A house as seen from the street: shop or doorway below, then floors of recessed windows
+## with sills, shutters and balconies.  `style` picks the arrangement, the roof, the colours.
+func _street_block(floors: int, roof: Color, style: int) -> ArrayMesh:
+	var st := MeshUtil.begin()
+	_begin_panes()
+	var wall := Color.WHITE
+	var trim := Color(0.90, 0.88, 0.82)
+	var shutters: Color = [Color(0.16, 0.36, 0.30), Color(0.20, 0.32, 0.52), Color(0.50, 0.22, 0.16), Color(0.82, 0.80, 0.72)][style % 4]
+	var canvas: Color = [Color(0.74, 0.10, 0.10), Color(0.10, 0.35, 0.60), Color(0.12, 0.45, 0.30), Color(0.86, 0.55, 0.10)][(style + 1) % 4]
+	var w := 13.0
+	var d := 10.0
+	var front := -d * 0.5
+	var tall := floors * 3.2
+
+	# Footing and the three plainer walls.
+	_box(st, Vector3(0, -6.0, 0), Vector3(w, 12.0, d), wall.darkened(0.12))
+	for side: float in [-1.0, 1.0]:
+		MeshUtil.flat_quad(st, [Vector3(side * w * 0.5, 0, front), Vector3(side * w * 0.5, 0, -front),
+			Vector3(side * w * 0.5, tall, -front), Vector3(side * w * 0.5, tall, front)], Vector3(side, 0, 0), wall)
+		for f in floors:
+			for z: float in [-2.2, 2.0]:
+				var y := f * 3.2 + 1.75
+				_box(st, Vector3(side * (w * 0.5 + 0.02), y, z), Vector3(0.06, 1.8, 1.35), trim)
+				_glaze(Vector3(side * (w * 0.5 + 0.05), y, z), Vector3(0.05, 1.56, 1.1))
+				_box(st, Vector3(side * (w * 0.5 + 0.08), y, z), Vector3(0.04, 1.56, 0.07), trim)
+				_box(st, Vector3(side * (w * 0.5 + 0.10), y - 0.95, z), Vector3(0.22, 0.10, 1.5), trim)
+	MeshUtil.flat_quad(st, [Vector3(-w * 0.5, 0, -front), Vector3(w * 0.5, 0, -front), Vector3(w * 0.5, tall, -front), Vector3(-w * 0.5, tall, -front)], Vector3.BACK, wall.darkened(0.06))
+	for f in floors:
+		for x: float in [-3.6, 0.0, 3.6]:
+			_glaze(Vector3(x, f * 3.2 + 1.7, -front + 0.02), Vector3(1.2, 1.5, 0.05))
+
+	# The front, pierced for its windows, door and shop.
+	var holes: Array = []
+	var door_at: float = [-4.6, 4.6, 0.0, 4.6][style % 4]
+	holes.append([door_at - 0.75, door_at + 0.75, 0.0, 2.55])
+	var shops: Array = [[-2.9, 5.6]] if door_at < -1.0 else ([[2.9, 5.6]] if door_at > 1.0 else [[-3.65, 4.4], [3.65, 4.4]])
+	if door_at < -1.0:
+		shops.append([3.55, 4.6])
+	elif door_at > 1.0:
+		shops = [[-3.55, 4.6], [1.15, 4.0]]
+	for shop: Array in shops:
+		holes.append([shop[0] - shop[1] * 0.5, shop[0] + shop[1] * 0.5, 0.35, 2.55])
+	var bays: Array = [-4.2, 0.0, 4.2] if style % 3 != 2 else [-4.6, -1.55, 1.55, 4.6]
+	var wide := 1.45 if bays.size() == 3 else 1.15
+	for f in range(1, floors):
+		for x: float in bays:
+			holes.append([x - wide * 0.5, x + wide * 0.5, f * 3.2 + 0.06, f * 3.2 + 2.45])
+	_pierced(st, front, -1.0, -w * 0.5, w * 0.5, 0.0, tall, holes, wall)
+
+	for hole: Array in holes:
+		var cx: float = (hole[0] + hole[1]) * 0.5
+		var cy: float = (hole[2] + hole[3]) * 0.5
+		var hw: float = hole[1] - hole[0]
+		var hh: float = hole[3] - hole[2]
+		_reveal(st, hole, front, 0.24, trim.darkened(0.08))
+		if hole[2] == 0.0:
+			# The street door: panelled wood, a fanlight and a brass handle.
+			_box(st, Vector3(cx, 1.05, front + 0.2), Vector3(hw, 2.1, 0.06), Color(0.34, 0.19, 0.10))
+			for px: float in [-0.34, 0.34]:
+				for py: float in [0.55, 1.5]:
+					_box(st, Vector3(cx + px, py, front + 0.16), Vector3(0.5, 0.7, 0.03), Color(0.42, 0.25, 0.13))
+			_box(st, Vector3(cx + 0.55, 1.05, front + 0.14), Vector3(0.08, 0.08, 0.05), Color(0.80, 0.62, 0.22))
+			_glaze(Vector3(cx, 2.33, front + 0.22), Vector3(hw, 0.44, 0.04))
+		else:
+			_glaze(Vector3(cx, cy, front + 0.23), Vector3(hw, hh, 0.03))
+			# Frame, mullion and transom.
+			for side: float in [-1.0, 1.0]:
+				_box(st, Vector3(cx + side * (hw * 0.5 - 0.035), cy, front + 0.19), Vector3(0.07, hh, 0.05), trim)
+			_box(st, Vector3(cx, hole[3] - 0.035, front + 0.19), Vector3(hw, 0.07, 0.05), trim)
+			_box(st, Vector3(cx, hole[2] + 0.035, front + 0.19), Vector3(hw, 0.07, 0.05), trim)
+			if hw < 2.0:
+				_box(st, Vector3(cx, cy, front + 0.19), Vector3(0.05, hh, 0.04), trim)
+				_box(st, Vector3(cx, hole[2] + hh * 0.72, front + 0.19), Vector3(hw, 0.05, 0.04), trim)
+				# Lintel over the opening.
+				_box(st, Vector3(cx, hole[3] + 0.1, front - 0.03), Vector3(hw + 0.3, 0.16, 0.1), trim)
+			else:
+				var x: float = hole[0] + 1.35
+				while x < hole[1] - 0.6:
+					_box(st, Vector3(x, cy, front + 0.19), Vector3(0.07, hh, 0.05), Color(0.14, 0.15, 0.17))
+					x += 1.35
+
+	# Upper floors: balconies, sills and shutters, arranged by the style.
+	for f in range(1, floors):
+		var y := f * 3.2
+		var long_one: bool = style % 3 == 1 and f % 2 == 1
+		if long_one:
+			_balcony(st, 0.0, y, front, w - 0.6, trim)
+		for i in bays.size():
+			var x: float = bays[i]
+			var own: bool = not long_one and (style % 3 == 0 or (i + f + style) % 2 == 0)
+			if own:
+				_balcony(st, x, y, front, wide + 0.9, trim)
+			elif not long_one:
+				_box(st, Vector3(x, y + 0.0, front - 0.07), Vector3(wide + 0.3, 0.12, 0.2), trim)
+			if not long_one and bays.size() == 3 and (style + i + f) % 4 != 3:
+				for side: float in [-1.0, 1.0]:
+					_shutter(st, x + side * (wide * 0.5 + 0.34), y + 0.1, y + 2.42, front, shutters)
+		_box(st, Vector3(0, y - 0.16, front - 0.05), Vector3(w + 0.1, 0.16, 0.12), trim)
+
+	# The shop: signboard and a striped awning with its hanging edge.
+	for shop: Array in shops:
+		var sx: float = shop[0]
+		var sw: float = shop[1] + 0.3
+		_box(st, Vector3(sx, 2.95, front - 0.04), Vector3(sw, 0.32, 0.08), canvas.darkened(0.45))
+		var strips := int(sw / 0.42)
+		for k in strips:
+			var x0 := sx - sw * 0.5 + k * sw / strips
+			var x1 := x0 + sw / strips
+			var colour := canvas if k % 2 == 0 else Color(0.94, 0.92, 0.86)
+			var lean := Vector3(0, 0.84, -0.55)
+			MeshUtil.flat_quad(st, [Vector3(x0, 2.78, front - 0.02), Vector3(x1, 2.78, front - 0.02), Vector3(x1, 2.30, front - 1.35), Vector3(x0, 2.30, front - 1.35)], lean, colour)
+			MeshUtil.flat_quad(st, [Vector3(x0, 2.775, front - 0.02), Vector3(x1, 2.775, front - 0.02), Vector3(x1, 2.295, front - 1.35), Vector3(x0, 2.295, front - 1.35)], -lean, colour.darkened(0.35))
+			MeshUtil.flat_quad(st, [Vector3(x0, 2.08, front - 1.35), Vector3(x1, 2.08, front - 1.35), Vector3(x1, 2.30, front - 1.35), Vector3(x0, 2.30, front - 1.35)], Vector3(0, 0, -1), colour)
+
+	# Cornice and one of four roofs.
+	_box(st, Vector3(0, tall + 0.14, 0), Vector3(w + 0.6, 0.28, d + 0.6), trim)
+	var top := tall + 0.28
+	match style % 4:
+		0, 1:
+			# Tiled hip with chimneys and, on one of them, dormers.
+			for side: float in [-1.0, 1.0]:
+				MeshUtil.flat_quad(st, [Vector3(-w * 0.5, top, side * d * 0.5), Vector3(w * 0.5, top, side * d * 0.5), Vector3(w * 0.32, top + 2.0, 0), Vector3(-w * 0.32, top + 2.0, 0)], Vector3(0, 1, side * 0.5), roof)
+				MeshUtil.flat_quad(st, [Vector3(side * w * 0.5, top, -d * 0.5), Vector3(side * w * 0.5, top, d * 0.5), Vector3(side * w * 0.32, top + 2.0, 0), Vector3(side * w * 0.32, top + 2.0, 0)], Vector3(side * 0.5, 1, 0), roof.darkened(0.1))
+			_box(st, Vector3(-3.2, top + 1.7, 0.8), Vector3(0.6, 1.6, 0.9), wall.darkened(0.15))
+			_box(st, Vector3(2.6, top + 1.8, -0.4), Vector3(0.5, 1.2, 0.7), wall.darkened(0.15))
+			if style % 4 == 1:
+				for x: float in [-2.4, 2.4]:
+					_box(st, Vector3(x, top + 0.95, front + 1.5), Vector3(1.4, 1.2, 1.6), wall)
+					_glaze(Vector3(x, top + 0.95, front + 0.69), Vector3(0.9, 0.8, 0.04))
+					_box(st, Vector3(x, top + 1.66, front + 1.45), Vector3(1.7, 0.2, 2.0), roof.darkened(0.15))
+		2:
+			# Flat roof: parapet, stair head, water tank and plant.
+			for side: float in [-1.0, 1.0]:
+				_box(st, Vector3(0, top + 0.45, side * (d * 0.5 + 0.15)), Vector3(w + 0.5, 0.9, 0.2), wall)
+				_box(st, Vector3(side * (w * 0.5 + 0.15), top + 0.45, 0), Vector3(0.2, 0.9, d + 0.3), wall)
+			_box(st, Vector3(-3.4, top + 1.2, 1.6), Vector3(2.8, 2.4, 2.8), wall)
+			_box(st, Vector3(-3.4, top + 2.5, 1.6), Vector3(3.1, 0.2, 3.1), roof)
+			_drum(st, Vector3(3.6, top, 1.8), 0.0, 1.5, 0.9, 0.9, Color(0.55, 0.57, 0.60), 12)
+			for k in 3:
+				_box(st, Vector3(0.2 + k * 1.3, top + 0.35, -1.6), Vector3(0.9, 0.7, 0.8), Color(0.62, 0.64, 0.66))
+		3:
+			# Roof terrace under a timber pergola, with pots.
+			for side: float in [-1.0, 1.0]:
+				_box(st, Vector3(0, top + 0.5, side * (d * 0.5 + 0.12)), Vector3(w + 0.4, 0.08, 0.08), Color(0.10, 0.11, 0.13))
+				_box(st, Vector3(side * (w * 0.5 + 0.12), top + 0.5, 0), Vector3(0.08, 0.08, d + 0.2), Color(0.10, 0.11, 0.13))
+			for px: float in [-4.5, -0.5]:
+				for pz: float in [-2.5, 1.5]:
+					_box(st, Vector3(px, top + 1.2, pz), Vector3(0.14, 2.4, 0.14), Color(0.42, 0.28, 0.16))
+			var beam := -4.8
+			while beam < 0.0:
+				_box(st, Vector3(beam, top + 2.45, -0.5), Vector3(0.14, 0.1, 4.8), Color(0.48, 0.33, 0.19))
+				beam += 0.55
+			for pot in 6:
+				var at := Vector3(1.0 + (pot % 3) * 1.8, top + 0.25, -2.8 + (pot / 3) * 4.4)
+				_box(st, at, Vector3(0.6, 0.5, 0.6), Color(0.66, 0.34, 0.22))
+				_dome(st, at + Vector3(0, 0.25, 0), 0.45, 0.6, Color(0.20, 0.40, 0.18))
+	return _glazed(st)
+
+# -- the town ----------------------------------------------------------
+
+## A window seen from further off: glass that can light up on a night track, plain paint by
+## day, when a second surface would only cost a draw.
+func _window(st: SurfaceTool, at: Vector3, size: Vector3) -> void:
+	if t.floodlit:
+		_glaze(at, size)
+		return
+	var out := Vector3(signf(at.x), 0, 0) if size.x < size.z else Vector3(0, 0, signf(at.z))
+	var across := Vector3(0, 0, size.z * 0.5) if size.x < size.z else Vector3(size.x * 0.5, 0, 0)
+	var up := Vector3(0, size.y * 0.5, 0)
+	var face := at + out * minf(size.x, size.z) * 0.5
+	MeshUtil.flat_quad(st, [face - across - up, face + across - up, face + across + up, face - across + up], out, Color(0.20, 0.25, 0.33))
+
+## An apartment block for the middle distance and beyond: front (-Z) with balconies.
 func _block(floors: int, near: bool, roof: Color) -> ArrayMesh:
 	var st := MeshUtil.begin()
+	_begin_panes()
 	var wall := Color.WHITE
-	var glass := Color(0.10, 0.14, 0.20)
 	var trim := Color(0.86, 0.84, 0.80)
 	var w := 13.0
 	var d := 10.0
@@ -673,18 +951,25 @@ func _block(floors: int, near: bool, roof: Color) -> ArrayMesh:
 		if near:
 			for n in 3:
 				var x := -4.2 + n * 4.2
-				_box(st, Vector3(x, y, -d * 0.5 - 0.03), Vector3(2.2, 2.1, 0.08), glass)
-				_box(st, Vector3(x, y, d * 0.5 + 0.03), Vector3(1.5, 1.5, 0.08), glass)
+				_box(st, Vector3(x, y, -d * 0.5 - 0.02), Vector3(2.4, 2.25, 0.05), trim)
+				_window(st, Vector3(x, y, -d * 0.5 - 0.05), Vector3(2.1, 2.05, 0.05))
+				_window(st, Vector3(x, y, d * 0.5 + 0.03), Vector3(1.5, 1.5, 0.08))
 			for side: float in [-1.0, 1.0]:
-				_box(st, Vector3(side * (w * 0.5 + 0.03), y, 0), Vector3(0.08, 1.5, d * 0.62), glass)
+				_window(st, Vector3(side * (w * 0.5 + 0.03), y, -d * 0.16), Vector3(0.08, 1.5, d * 0.26))
+				_window(st, Vector3(side * (w * 0.5 + 0.03), y, d * 0.20), Vector3(0.08, 1.5, d * 0.22))
 			_box(st, Vector3(0, y - 1.25, -d * 0.5 - 0.6), Vector3(w - 0.4, 0.16, 1.2), trim)
 			_box(st, Vector3(0, y - 0.72, -d * 0.5 - 1.17), Vector3(w - 0.4, 0.90, 0.05), Color(0.36, 0.50, 0.58))
 		else:
-			_box(st, Vector3(0, y, 0), Vector3(w + 0.06, 1.3, d + 0.06), Color(0.30, 0.34, 0.40))
+			# Rows of small windows, so that at night the hillside is speckled, not striped.
+			for n in 4:
+				for side: float in [-1.0, 1.0]:
+					_window(st, Vector3(-4.6 + n * 3.07, y, side * (d * 0.5 + 0.02)), Vector3(1.7, 1.3, 0.04))
+			for side: float in [-1.0, 1.0]:
+				_window(st, Vector3(side * (w * 0.5 + 0.02), y, 0), Vector3(0.04, 1.3, d * 0.6))
 	if near and roof.r <= 0.58:
 		_box(st, Vector3(-2.5, tall + 1.3, 1.0), Vector3(3.2, 1.8, 3.0), trim)
 		_box(st, Vector3(3.0, tall + 0.85, -1.0), Vector3(2.0, 0.7, 2.6), Color(0.5, 0.5, 0.52))
-	return _mesh(st)
+	return _glazed(st)
 
 ## Blocks in terraces over every bit of free land within sight of the road.
 func _town() -> void:
@@ -694,6 +979,12 @@ func _town() -> void:
 	for i in floors.size() * ROOFS.size():
 		places.append([])
 		tints.append([])
+	# Roadside blocks: four styles in two heights.
+	var fronts: Array = []
+	var front_tints: Array = []
+	for i in 8:
+		fronts.append([])
+		front_tints.append([])
 	var balconies := {}
 	var bushes: Array = []
 	var area := t.bounds.grow(360.0)
@@ -734,10 +1025,21 @@ func _town() -> void:
 			var high := _noise.get_noise_2d(px * 4.0 - 200.0, pz * 4.0)
 			var storey := _rng.randi_range(0, 1) if near_road else clampi(int((high + 0.45) * 3.2) + _rng.randi_range(0, 1), 0, 3)
 			var kind := storey * ROOFS.size() + _rng.randi() % ROOFS.size()
+			if near_road:
+				# By the road a house turns its front to the street.
+				var road: Vector3 = t.pos[t.nearest_index(Vector3(px, h, pz), -1)]
+				yaw = atan2(px - road.x, pz - road.z) + _rng.randf_range(-0.05, 0.05)
 			var basis := Basis(Vector3.UP, yaw) * Basis().scaled(Vector3(scale_, scale_, scale_))
 			var tr := Transform3D(basis, Vector3(px, h - 0.2, pz))
-			places[kind].append(tr)
-			tints[kind].append(WALLS[_rng.randi() % WALLS.size()])
+			var tint: Color = WALLS[_rng.randi() % WALLS.size()]
+			if near_road:
+				var which := storey * 4 + _rng.randi() % 4
+				fronts[which].append(tr)
+				front_tints[which].append(tint)
+				street_places.append(tr)
+			else:
+				places[kind].append(tr)
+				tints[kind].append(tint)
 			var at := Vector3(px, h, pz)
 			buildings.append({"pos": at, "radius": radius})
 			_take(at, radius * 0.82)
@@ -747,15 +1049,35 @@ func _town() -> void:
 					balconies[key] = []
 				for f in range(1, int(floors[storey])):
 					if _rng.randf() < 0.5:
-						balconies[key].append(tr * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(_rng.randf_range(-5.0, 5.0), f * 3.2 + 0.43, -5.7)))
+						balconies[key].append(tr * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(_rng.randf_range(-5.0, 5.0), f * 3.2 + 0.02, -5.6)))
 		z += pitch
+	# Far off a street house is one more plain block: they share those batches, which saves draws.
+	var far_places: Array = places.map(func(list: Array) -> Array: return list.duplicate())
+	var far_tints: Array = tints.map(func(list: Array) -> Array: return list.duplicate())
+	for which in fronts.size():
+		var same_kind := (which / 4) * ROOFS.size() + which % 4
+		far_places[same_kind].append_array(fronts[which])
+		far_tints[same_kind].append_array(front_tints[which])
+	for which in fronts.size():
+		if fronts[which].is_empty():
+			continue
+		var tall: int = floors[which / 4]
+		var roof: Color = ROOFS[which % ROOFS.size()]
+		var fine := _street_block(tall, roof, which % 4 + 4 * (which / 4))
+		var plain := _block(tall, false, roof)
+		street_meshes.append(fine)
+		# Close up the fine front, which leaves the shadow to the plain block: it is far cheaper.
+		_scatter(fine, fronts[which], front_tints[which], DETAIL_LOD, 0.0, false)
+		_shadow_only(plain, fronts[which], DETAIL_LOD)
+		_scatter(_block(tall, true, roof), fronts[which], front_tints[which], NEAR_LOD, DETAIL_LOD, true)
 	for kind in places.size():
-		if places[kind].is_empty():
+		if far_places[kind].is_empty():
 			continue
 		var tall: int = floors[kind / ROOFS.size()]
 		var roof: Color = ROOFS[kind % ROOFS.size()]
-		_scatter(_block(tall, true, roof), places[kind], tints[kind], NEAR_LOD, 0.0, true)
-		_scatter(_block(tall, false, roof), places[kind], tints[kind], 0.0, NEAR_LOD, false)
+		if not places[kind].is_empty():
+			_scatter(_block(tall, true, roof), places[kind], tints[kind], NEAR_LOD, 0.0, true)
+		_scatter(_block(tall, false, roof), far_places[kind], far_tints[kind], 0.0, NEAR_LOD, false)
 	_scatter(_bush(), bushes, [], 500.0, 0.0, false)
 	for key: Vector2i in balconies:
 		_people(balconies[key])

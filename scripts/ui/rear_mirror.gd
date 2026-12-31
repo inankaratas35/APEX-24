@@ -27,13 +27,19 @@ const RATE := 1.0 / 30.0
 const RESOLUTION := 1.0             # of the pixels it covers
 const FOV := 54.0                   # across
 const EYE := Vector3(0.0, 1.12, 2.95)   # just behind the rear wing: the own car is not in it
-const REACH := 260.0
+const REACH := 130.0
+const COSTLY: Array[String] = ["glow_enabled", "ssr_enabled", "ssao_enabled", "ssil_enabled", "sdfgi_enabled", "volumetric_fog_enabled"]
+## Render layer of what cannot be made out in the glass: crowd, grass, fence wire, the
+## drivers' arms.  The mirror does not draw it.
+const UNSEEN := 1 << 9
 
 var _viewport: SubViewport
 var _camera: Camera3D
 var _view: TextureRect
 var _material: ShaderMaterial
-var _environment: Environment
+var _environment: Environment    # the world's, less the dearer effects
+var _source: Environment         # the one it was taken from
+var _follow: Array = []          # the settings kept in step with it
 var _clock := RATE
 var _stale := 0.0
 
@@ -55,6 +61,7 @@ func _init() -> void:
 	_camera.fov = FOV
 	_camera.near = 0.2
 	_camera.far = REACH
+	_camera.cull_mask = 0xFFFFF & ~UNSEEN
 	_viewport.add_child(_camera)
 	_camera.make_current()
 	_view = TextureRect.new()
@@ -83,6 +90,10 @@ func place(wide: float, top: float, scale_: float) -> void:
 	if _viewport.size != pixels:
 		_viewport.size = pixels
 
+## The camera that looks back.
+func lens() -> Camera3D:
+	return _camera
+
 ## True while it is being drawn, so the race keeps dressing the cars behind.
 func drawing() -> bool:
 	return visible
@@ -90,6 +101,16 @@ func drawing() -> bool:
 ## The size of the picture it renders.
 func pixels() -> Vector2i:
 	return _viewport.size
+
+func _copy(world: Environment) -> void:
+	_source = world
+	_environment = world.duplicate()
+	for key: String in COSTLY:
+		_environment.set(key, false)
+	_follow = world.get_property_list().filter(func(p: Dictionary) -> bool:
+		return p["usage"] & PROPERTY_USAGE_STORAGE and not COSTLY.has(p["name"]) and not String(p["name"]).begins_with("resource_") and p["name"] != "script"
+	).map(func(p: Dictionary) -> String: return p["name"])
+	_camera.environment = _environment
 
 ## Shows or hides it and, while shown, follows `car`, a new picture 30 times a second.
 func refresh(delta: float, on: bool, car: Node3D, world: Environment) -> void:
@@ -102,17 +123,16 @@ func refresh(delta: float, on: bool, car: Node3D, world: Environment) -> void:
 	if not on:
 		return
 	_stale -= delta
-	if world != null and (_stale <= 0.0 or _environment == null):
-		# The weather moves the sky and fog about; a fresh copy now and then keeps up.
+	if world != null and world != _source:
+		_copy(world)
+	elif world != null and _stale <= 0.0:
+		# The weather moves the sky and fog about: follow what has changed.  A fresh copy
+		# each time would cost a stutter.
 		_stale = 0.5
-		_environment = world.duplicate()
-		_environment.glow_enabled = false
-		_environment.ssr_enabled = false
-		_environment.ssao_enabled = false
-		_environment.ssil_enabled = false
-		_environment.sdfgi_enabled = false
-		_environment.volumetric_fog_enabled = false
-		_camera.environment = _environment
+		for key: String in _follow:
+			var value: Variant = world.get(key)
+			if _environment.get(key) != value:
+				_environment.set(key, value)
 	_clock += delta
 	if _clock < RATE:
 		return
