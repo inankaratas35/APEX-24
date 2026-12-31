@@ -7,7 +7,7 @@ GitHub'daki v0.5.0'a dokunulmadı.
 
 Windows sürümü (yalnız senin bilgisayarında, git'te değil):
 
-`C:\Users\inan-\OneDrive\Belgeler\GitHub\APEX-24\build\night\windows\APEX24.exe`
+`build\night\windows\APEX24.exe` (proje klasörünün içinde)
 
 (Yanındaki `APEX24.pck` ile birlikte dursun. Menüde sol altta v0.6.0 yazmalı; dışa aktarılan sürümü
 başlatıp menü karesini kaydederek kontrol ettim. Kurulu 0.5.0'ına dokunmadım; ayar ve kayıt dosyası ortak.)
