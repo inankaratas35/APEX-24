@@ -41,6 +41,7 @@ var pause_menu: CanvasLayer
 var authority := true
 var visuals := true
 var force_visuals := false       # lets a headless test run the presentation code
+var lap_record := 0.0            # the lap just done, when it beat the player's record
 ## Test hooks: drive the local car with the AI, or keep the scene open after the flag.
 var autopilot := false
 var end_enabled := true
@@ -133,6 +134,7 @@ func _ready() -> void:
 	director.race_started.connect(_on_go)
 	director.car_finished.connect(_on_car_finished)
 	director.car_retired.connect(_on_car_retired)
+	director.lap_completed.connect(_keep_record)     # before the HUD hears of the lap
 
 	track_debris = TrackDebrisManager.new()
 	add_child(track_debris)
@@ -829,6 +831,14 @@ func _on_go() -> void:
 	audio.play("start_go", -5.0)
 	if authority:
 		Net.broadcast_event({"type": "go"})
+
+## A clean lap the player drove goes into the records if it is their best there.
+func _keep_record(i: int, lap_time: float) -> void:
+	lap_record = 0.0
+	if i != local_index or autopilot or not visuals or not is_equal_approx(float(director.info[i]["best"]), lap_time):
+		return
+	if Settings.submit_lap(String(track.data["id"]), env.wetness > 0.2, lap_time):
+		lap_record = lap_time
 
 func _on_car_finished(i: int) -> void:
 	if not authority:

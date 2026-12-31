@@ -104,5 +104,13 @@ static func race_info(config: Dictionary) -> String:
 	var lap: float = data["lap_time"]
 	var minutes := maxi(roundi(TracksData.race_seconds(index, laps) / 60.0), 1)
 	var length: String = Loc.t("minutes") % minutes if minutes < 60 else Loc.t("hours_minutes") % [minutes / 60, minutes % 60]
-	return Loc.t("track_info") % [float(Circuits.DATA[data["id"]][0]) / 1000.0, data["laps_real"], "%d:%02d" % [int(lap) / 60, int(lap) % 60]] \
+	var text: String = Loc.t("track_info") % [float(Circuits.DATA[data["id"]][0]) / 1000.0, data["laps_real"], "%d:%02d" % [int(lap) / 60, int(lap) % 60]] \
 			+ "\n" + Loc.t("race_estimate") % [laps, length]
+	var kept: Array[String] = []
+	for wet in [false, true]:
+		var best := Settings.best_lap(String(data["id"]), wet)
+		if best > 0.0:
+			kept.append(Loc.t("record_wet" if wet else "record_dry") % RaceDirector.format_time(best))
+	if not kept.is_empty():
+		text += "\n" + Loc.t("record_line") % " · ".join(kept)
+	return text

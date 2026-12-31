@@ -54,6 +54,7 @@ var pad_face_drive := false       # A/X drive the car, for pads without analogue
 var steer_sensitivity := 1.0     # 0.5 .. 1.5
 var racing_line := 0             # RacingLineRenderer.Mode: full, corners only, off
 var mirror := true
+var records: Dictionary = {}     # "<circuit>:dry" or ":wet" -> the player's best lap, seconds
 var start_tyre := -1             # TireSet.Compound, -1 chooses for the weather
 var pit_limiter_auto := true
 var pit_assist := true
@@ -87,6 +88,19 @@ func use_default_assists() -> void:
 
 func apply_audio() -> void:
 	AudioBank.apply_mix(volume, volume_engine, volume_effects, volume_weather)
+
+## The best lap kept for a circuit, dry or wet; 0 when there is none yet.
+func best_lap(circuit: String, wet: bool) -> float:
+	return float(records.get(circuit + (":wet" if wet else ":dry"), 0.0))
+
+## Keeps `time` if it is the fastest there; true when it beat an earlier one.
+func submit_lap(circuit: String, wet: bool, time: float) -> bool:
+	var before := best_lap(circuit, wet)
+	if before > 0.0 and time >= before:
+		return false
+	records[circuit + (":wet" if wet else ":dry")] = time
+	save_settings()
+	return before > 0.0
 
 func load_settings() -> void:
 	var c := ConfigFile.new()
@@ -124,6 +138,7 @@ func load_settings() -> void:
 	start_tyre = clampi(int(c.get_value("game", "start_tyre", start_tyre)), -1, 4)
 	driver_index = clampi(int(c.get_value("game", "driver", driver_index)), 0, 23)
 	camera_mode = clampi(int(c.get_value("game", "camera", camera_mode)), 0, CameraRig.MODES.size() - 1)
+	records = c.get_value("records", "laps", {})
 	hud_mode = clampi(int(c.get_value("hud", "mode", hud_mode)), 0, Hud.size() - 1)
 	hud_scale = clampf(float(c.get_value("hud", "scale", hud_scale)), 0.8, 1.3)
 	hud_shake = bool(c.get_value("hud", "shake", hud_shake))
@@ -160,6 +175,7 @@ func save_settings() -> void:
 	c.set_value("assists", "steer_sensitivity", steer_sensitivity)
 	c.set_value("assists", "racing_line", racing_line)
 	c.set_value("video", "mirror", mirror)
+	c.set_value("records", "laps", records)
 	c.set_value("game", "start_tyre", start_tyre)
 	c.set_value("game", "camera", camera_mode)
 	c.set_value("hud", "mode", hud_mode)

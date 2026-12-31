@@ -184,6 +184,10 @@ func _flag_now(delta: float) -> void:
 	_flag.show_flag(kind, words, delta)
 
 ## The big message on screen right now.
+## The message across the top, if any.
+func banner_text() -> String:
+	return _banner if _banner_time > 0.0 else ""
+
 func alert_text() -> String:
 	return _alert.current()
 
@@ -220,8 +224,11 @@ func _on_lap(i: int, lap_time: float) -> void:
 	if i != race.local_index:
 		return
 	var left: int = race.director.total_laps - int(race.director.info[i]["completed"])
+	var record := Loc.t("new_record") % RaceDirector.format_time(lap_time) if race.lap_record == lap_time else ""
 	if left == 1:
-		show_banner(Loc.t("final_lap"), 3.0)
+		show_banner(Loc.t("final_lap") + ("" if record == "" else " · " + record), 3.0 if record == "" else 4.0)
+	elif record != "":
+		show_banner(record, 4.0)
 	elif left > 1:
 		show_banner(RaceDirector.format_time(lap_time), 2.5)
 
