@@ -4,7 +4,7 @@ Dal: `night` (`big-world` üstünden). Birleştirme, etiket, yayın YOK.
 Başlangıç: 2026-12-31 01:22. Bitiriş en geç 09:00'da başlar.
 
 ## Kaldığın yer
-Bölüm 1-7 bitti, bitirişte (test, FPS, Windows sürümü, rapor).
+Gece bitti. Sabah raporu: MORNING_REPORT_NIGHT.md. Windows sürümü: build/night/windows/APEX24.exe.
 
 ## Temel FPS (bölüm 1'den önce)
 `tools/bench.tscn -- 2,3 1 sunny` (Monte Azur, 24 araç, 1600x900, RTX 3070 Laptop), 3 koşu:
@@ -19,7 +19,7 @@ Bölüm 1-7 bitti, bitirişte (test, FPS, Windows sürümü, rapor).
 - [x] 5. Gerçekçi pilot
 - [x] 6. Monte Azur binaları (riviera_test, clearance_test 1. pist 0 ihlal; gündüz/gece tur görüntüsü)
 - [x] 7. Kendi zekânla geliştir (stüdyo, podyum, tur rekorları, start ışıkları)
-- [ ] Bitiriş
+- [x] Bitiriş (33 başsız test, clearance 10 pist, tam yarış, ağ testi: 0 hata; VERSION 0.6.0)
 
 ## Kararlar
 - 1: Çit artık bariyer duvarının kendi örneklerini izleyen kesintisiz şerit (panel yerleştirmek yerine); duvarın 14 cm dışında.
@@ -39,6 +39,8 @@ Bölüm 1-7 bitti, bitirişte (test, FPS, Windows sürümü, rapor).
 - 6: Ölçümde asıl yükün binalar değil hız göstergesi (her karede 1,3 ms) ve ayna olduğu çıktı: gösterge şekilleri tek gölgelendiriciye alındı, yazılar yalnız değişince çiziliyor; aynada seçilemeyen küçük şeyler (çim, seyirci, çit teli, pilot kolları) aynaya çizilmiyor, ayna 130 m görüyor.
 - 6: FPS: gece sürümü bir ara başlangıcın %73'üne düşmüştü; iyileştirmelerden sonra sıcak GPU ile tam turda Orta %88-92, High ~%90. Bu dizüstüde aynı kod 106-122 FPS arasında oynuyor (ısınma); 90 dakika dolduğu için bıraktım, gece sonunda yine ölçülecek.
 - 6: tools/bench.gd artık tohumlu ve BENCH_SECONDS=85 ile tam tur ölçebiliyor (14 sn'lik örnek, yapay zekâ çizgisi değişince pistin başka yerine denk geliyordu).
+
+- Son FPS: ayna gölgeleri (görüş 75 m) ve yazı mesafesi (30 m) düzeltildi; yine de Orta %89, Yüksek %85 (hedef %90 tutmadı). Süre aşıldığı için bırakıldı.
 
 ## 7. bölüm: en göze batan 10 eksik (etki / risk, 1-5)
 1. Menü, garaj ve sonuç ekranının yarısı simsiyah boşluk — 4 / 1
