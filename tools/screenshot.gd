@@ -6,6 +6,7 @@ extends Node
 ##       assist (full ghost car ahead, back-to-track ring, race menu) | room (host lobby)
 ## aerial: the whole circuit from straight above, then three slanted views of it.
 ## model: one car in a studio from the angles it is judged by; "track" is the driver.
+## driver: the cockpit close up, wheel straight and at full lock, halo off so the body shows.
 ## safety: the Safety Car just ahead, its lamps lit, and a flag board beside the road.
 ## tour: the driver's view at ten places round the lap, the road cleared.
 ## follow: at 250 km/h behind another car, for spray, rear lights and drops.
@@ -197,6 +198,13 @@ const MODEL_VIEWS := [
 	["tail", Vector3(1.55, 0.95, 4.15), Vector3(0, 0.50, 2.0), 36.0],
 ]
 
+const DRIVER_VIEWS := [
+	["front", Vector3(0.55, 1.30, -1.35), Vector3(0, 0.68, 0.0), 36.0],
+	["shoulder", Vector3(-0.60, 1.35, 0.95), Vector3(0, 0.66, -0.05), 36.0],
+	["top", Vector3(0.001, 2.35, -0.02), Vector3(0, 0.6, -0.05), 36.0],
+	["side", Vector3(1.55, 1.15, -0.15), Vector3(0, 0.66, -0.02), 34.0],
+]
+
 func _model(driver: int) -> void:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
@@ -229,6 +237,37 @@ func _model(driver: int) -> void:
 	var camera := Camera3D.new()
 	add_child(camera)
 	camera.current = true
+	if shot == "driver":
+		for entry: Array in car._keyed:
+			if String(entry[1]).begins_with("halo"):
+				(entry[0] as Node3D).visible = false
+		for entry: Array in car._merged:
+			(entry[0] as Node3D).visible = false
+		car.expose_parts()
+		var sheet := Image.create_empty(3200, 900, false, Image.FORMAT_RGB8)
+		for turn: float in [0.0, 1.9]:
+			car._helm.rotation.z = turn
+			car._pose_arms()
+			# BARE=1: helmet and bodywork off, to judge the suit and harness themselves.
+			if OS.get_environment("BARE") == "1":
+				car._helmet.visible = false
+				for entry: Array in car._keyed:
+					if String(entry[1]).begins_with("body_") or String(entry[1]).begins_with("pod_"):
+						(entry[0] as Node3D).visible = false
+			for i in DRIVER_VIEWS.size():
+				var view: Array = DRIVER_VIEWS[i]
+				camera.fov = view[3]
+				camera.position = view[1]
+				camera.look_at(view[2], Vector3.FORWARD if view[0] == "top" else Vector3.UP)
+				await _frames(8)
+				await RenderingServer.frame_post_draw
+				var picture := get_viewport().get_texture().get_image()
+				picture.convert(Image.FORMAT_RGB8)
+				picture.resize(800, 450)
+				sheet.blit_rect(picture, Rect2i(0, 0, 800, 450), Vector2i(i * 800, 0 if turn == 0.0 else 450))
+		sheet.save_png(out_dir.path_join("driver_%d.png" % driver))
+		print("saved driver_%d" % driver)
+		return
 	var views := MODEL_VIEWS.duplicate()
 	views.append(["tcam", CameraRig.TCAM_EYE, CameraRig.TCAM_EYE + Vector3(0, -tan(deg_to_rad(CameraRig.TCAM_PITCH)), -1.0), CameraRig.TCAM_FOV])
 	for view: Array in views:
@@ -240,6 +279,10 @@ func _model(driver: int) -> void:
 	print("primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 
 func _run(track: int, weather: String) -> void:
+	if shot == "driver":
+		await _model(track)
+		get_tree().quit()
+		return
 	if shot == "model":
 		await _model(track)
 		get_tree().quit()
@@ -687,14 +730,14 @@ func _staged(race: Node, tag: String) -> void:
 			other.place(t.point_at(s, entry[2]), t.yaw_at(s))
 			other.lateral = entry[2]
 		race.rig.set_target(car)
-		race.rig.mode = 1
+		race.rig.mode = int(OS.get_environment("CAM")) if OS.get_environment("CAM") != "" else 1
 		race.rig.update_camera(1.0)
 		race.hud.show_banner("", 0.0)
 		# The computer driver's own tyre choice has just opened the pit card.
 		race.hud._pit._show_time = 0.0
 		race.hud._pit._last = ""
 		await _frames(90)
-		await _capture(tag + "_mirror")
+		await _capture(tag + "_mirror" + OS.get_environment("CAM"))
 	elif shot == "lap":
 		await _lap(race, tag)
 	elif shot == "safety":

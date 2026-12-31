@@ -13,7 +13,7 @@ const NEEDED := ["body_paint", "body_carbon", "halo", "nose_paint", "pod_l_paint
 	"front_tyre", "rear_tyre", "helmet"]
 ## Close up there is also everything a camera can pick out.
 const CLOSE := ["body_matte", "body_fabric", "body_metal", "halo_metal", "pod_l_glass", "pod_r_glass",
-	"helm", "helm_screen", "helm_buttons", "helm_gloves", "helmet_visor", "arm_upper", "arm_fore",
+	"helm", "helm_screen", "helm_buttons", "helm_gloves", "helmet_visor",
 	"front_rim", "front_nut", "front_disc", "front_caliper", "front_duct", "rear_rim", "rear_nut",
 	"rear_disc", "rear_caliper", "rear_duct", "drs_link"]
 const MATERIALS := ["paint", "matte", "carbon", "metal", "rubber", "glass", "fabric"]
@@ -35,13 +35,13 @@ func _triangles(mesh: Mesh) -> int:
 		total += ((index as PackedInt32Array).size() if index != null else (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
 	return total
 
-## One car of a shape: both wheels of an axle share a mesh, both arms share theirs, only
+## One car of a shape: both wheels of an axle share a mesh, only
 ## one helmet pattern is worn and only the team's own nose, pods and wing tips.
 func _car(level: int, shape: Array) -> int:
 	var total := 0
 	var meshes := CarMeshBuilder.meshes(level)
 	for name: String in meshes:
-		var times := 2 if name.begins_with("front_") or name.begins_with("rear_") or name.begins_with("arm_") else 1
+		var times := 2 if name.begins_with("front_") or name.begins_with("rear_") else 1
 		if name.begins_with("helmet_trim_") and name != "helmet_trim_0":
 			times = 0
 		var variant := CarMeshBuilder.variant_of(name)
@@ -79,7 +79,7 @@ func _moving(car: CarVisual) -> void:
 	var motor := FormulaCarController.new()
 	add_child(motor)
 	var flap_closed := car.flap_angle()
-	var arm_at_rest := car.arm_transform(1)
+	var elbow_at_rest: Vector3 = car.arm_joints(1)[1]
 	var susp_at_rest := car.suspension_angle(1)
 	motor.wheel_travel[1] = 0.05
 	motor.brake = 1.0
@@ -88,9 +88,104 @@ func _moving(car: CarVisual) -> void:
 		car.update_visual(1.0 / 60.0, 80.0, 0.2, true, false, motor)
 	_check(absf(car.flap_angle() - flap_closed) > 0.3, "the DRS flap opens")
 	_check(absf(car.suspension_angle(1) - susp_at_rest) > 0.05 and absf(car.suspension_angle(0)) < 0.01, "a suspension arm follows its own wheel")
-	_check(not car.arm_transform(1).is_equal_approx(arm_at_rest), "the driver's arms follow the steering wheel")
+	_check(car.arm_joints(1)[1].distance_to(elbow_at_rest) > 0.02, "the driver's arms follow the steering wheel")
 	_check(car.disc_glow() > 0.5, "the discs glow under hard braking")
 	motor.free()
+
+## Where a skinned vertex ends up in the present pose.
+func _skinned(skin: Skin, poses: Array, vertex: Vector3, bones: PackedInt32Array, weights: PackedFloat32Array, at: int, per: int) -> Vector3:
+	var out := Vector3.ZERO
+	for k in per:
+		var w := weights[at + k]
+		if w > 0.0:
+			var b := bones[at + k]
+			out += (poses[b] as Transform3D) * (skin.get_bind_pose(b) * vertex) * w
+	return out
+
+## The longest any edge of the suit gets, against its length at rest.
+func _stretch_of(car: CarVisual) -> float:
+	var suit := car.driver_suit()
+	var skin := suit.skin
+	var skeleton := car.driver_skeleton()
+	var poses: Array = []
+	for b in skin.get_bind_count():
+		var bone := skin.get_bind_bone(b)
+		if bone < 0:
+			bone = skeleton.find_bone(skin.get_bind_name(b))
+		poses.append(skeleton.get_bone_global_pose(bone))
+	var worst := 0.0
+	for s in suit.mesh.get_surface_count():
+		var arrays := suit.mesh.surface_get_arrays(s)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var per := weights.size() / points.size()
+		var posed := PackedVector3Array()
+		posed.resize(points.size())
+		for i in points.size():
+			posed[i] = _skinned(skin, poses, points[i], bones, weights, i * per, per)
+		for t in range(0, index.size(), 3):
+			for e in 3:
+				var a := index[t + e]
+				var b2 := index[t + (e + 1) % 3]
+				# Slivers say nothing; a torn or spiked sleeve shows in the longer edges.
+				var rest := maxf(points[a].distance_to(points[b2]), 0.012)
+				worst = maxf(worst, posed[a].distance_to(posed[b2]) / rest)
+	return worst
+
+## A skeleton under the suit, hands that stay on the wheel and arms of one length.
+func _driver(car: CarVisual) -> void:
+	var skeleton := car.driver_skeleton()
+	var named := skeleton != null and ["upper_l", "fore_l", "hand_l", "upper_r", "fore_r", "hand_r"].all(
+		func(n: String) -> bool: return skeleton.find_bone(n) >= 0)
+	_check(named, "the driver has shoulder, elbow and wrist bones")
+	if not named:
+		return
+	var suit := car.driver_suit()
+	_check(suit != null and suit.skin != null and _triangles(suit.mesh) > 3000, "and a skinned suit (%d triangles)" % (_triangles(suit.mesh) if suit != null else 0))
+	var long_upper := 0.0
+	var long_fore := 0.0
+	var apart := 0.0
+	var sharpest := 180.0
+	var straightest := 0.0
+	var stretch := 0.0
+	car.turn_wheel(0.0)
+	var rest_upper: float = car.arm_joints(1)[0].distance_to(car.arm_joints(1)[1])
+	var rest_fore: float = car.arm_joints(1)[1].distance_to(car.arm_joints(1)[2])
+	for turn: float in [-1.9, -1.2, -0.5, 0.0, 0.5, 1.2, 1.9]:
+		car.turn_wheel(turn)
+		for side in 2:
+			var joints := car.arm_joints(side)
+			long_upper = maxf(long_upper, absf(joints[0].distance_to(joints[1]) - rest_upper))
+			long_fore = maxf(long_fore, absf(joints[1].distance_to(joints[2]) - rest_fore))
+			apart = maxf(apart, joints[2].distance_to(car.grip_point(side)))
+			var bend := rad_to_deg((joints[0] - joints[1]).angle_to(joints[2] - joints[1]))
+			sharpest = minf(sharpest, bend)
+			straightest = maxf(straightest, bend)
+		if absf(turn) > 1.0 or turn == 0.0:
+			stretch = maxf(stretch, _stretch_of(car))
+	_check(long_upper < 0.002 and long_fore < 0.002, "no arm stretches (%.1f, %.1f mm)" % [long_upper * 1000.0, long_fore * 1000.0])
+	_check(apart < 0.005, "the wrists stay on the wheel at full lock (%.1f mm)" % (apart * 1000.0))
+	_check(sharpest > 50.0 and straightest < 165.0, "elbows bend naturally (%.0f - %.0f degrees)" % [sharpest, straightest])
+	_check(stretch < 2.2, "the sleeves do not tear (longest edge %.2f times its length)" % stretch)
+	car.turn_wheel(0.0)
+	var motor := FormulaCarController.new()
+	add_child(motor)
+	motor.brake = 1.0
+	motor.vx = 60.0
+	for i in 60:
+		car.update_visual(1.0 / 60.0, 60.0, 0.15, false, false, motor)
+	var head := car.head_turn()
+	_check(head.y < -0.08 and head.x < -0.03, "the helmet looks into a right-hander and nods under braking (%.2f, %.2f)" % [head.y, head.x])
+	motor.brake = 0.0
+	for i in 60:
+		car.update_visual(1.0 / 60.0, 60.0, -0.15, false, false, motor)
+	_check(car.head_turn().y > 0.08 and absf(car.head_turn().x) < 0.02, "and the other way out of the brakes")
+	motor.free()
+	car.set_level(CarMeshBuilder.NEAR)
+	_check(car.driver_suit() != null and car.driver_suit().mesh != null and _triangles(car.driver_suit().mesh) < 4000, "a lighter suit further away (%d)" % _triangles(car.driver_suit().mesh))
+	car.set_level(CarMeshBuilder.PLAYER)
 
 func _run() -> void:
 	Settings.use_default_assists()
@@ -119,6 +214,7 @@ func _run() -> void:
 	var absent := MATERIALS.filter(func(m: String) -> bool: return not used.has(m))
 	_check(absent.is_empty(), "the car wears all seven materials (missing %s)" % [absent])
 	_moving(car)
+	_driver(car)
 	car.set_compound(TireSet.Compound.SOFT)
 	var damage := DamageModel.new()
 	damage.zones[DamageModel.Zone.FRONT_WING_L] = 0.0

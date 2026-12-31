@@ -4,7 +4,7 @@ Dal: `night` (`big-world` üstünden). Birleştirme, etiket, yayın YOK.
 Başlangıç: 2026-12-31 01:22. Bitiriş en geç 09:00'da başlar.
 
 ## Kaldığın yer
-Bölüm 1-4 bitti, bölüm 5 (pilot modeli) üzerinde.
+Bölüm 1-4 bitti, bölüm 5: pilot yapıldı, pit ekibi üzerinde.
 
 ## Temel FPS (bölüm 1'den önce)
 `tools/bench.tscn -- 2,3 1 sunny` (Monte Azur, 24 araç, 1600x900, RTX 3070 Laptop), 3 koşu:
@@ -32,3 +32,5 @@ Bölüm 1-4 bitti, bölüm 5 (pilot modeli) üzerinde.
 - 2: "Pit menüsü açık" = düğmeyle açılmış ya da az önce değiştirilmiş; yalnız pit isteği verilmişken (kart köşede dururken) ayna kalır.
 - 3: Ortada yuvarlak kadran (vites, 3 sabit hane hız, devir yayı), dışında fren/gaz yayları, solda ERS, sağda DRS ve pit sınırlayıcı. Küçük ekranda büyük HUD ölçeğinde kadran biraz küçülür ki yolu kapatmasın.
 - 4: 24 pilot, 12 takım, sponsorlar, numara ve renkler baştan uyduruldu; iç kimlikler aynı kaldı. PETRONIX (gerçek marka parodisi) reklam panosu da değişti. custom_test'teki sabit 44 numarası artık roster'dan okunuyor.
+- 5: Gövde+kollar tek yüzey (voksel birleştirme), kırışıklar yüksek poligondan normal/AO pişirildi; kol için Skeleton3D + iki kemikli IK; eldivenler direksiyonun parçası (el hiç ayrılmaz); kemer/HANS/yaka tulum yüzeyine oturtuldu. Kask yeniden modellendi, desen takım vurgu renginde. Testler model_test'te.
+- 5: FPS uyarısı: pilotlu/pilotsuz aynı (GPU ısınınca ikisi de ~%15 düşük); sonda big-world ile dönüşümlü ölçülecek.

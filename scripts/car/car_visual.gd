@@ -7,6 +7,9 @@ const PAINT := preload("res://shaders/car_paint.gdshader")
 const CARBON := preload("res://shaders/carbon_fiber.gdshader")
 const TYRE := preload("res://shaders/tire_rubber.gdshader")
 const LED := preload("res://shaders/rain_led.gdshader")
+const SUIT := preload("res://shaders/driver_suit.gdshader")
+const DRIVER := "res://assets/models/driver/driver_%d.glb"
+const DRIVER_MAPS := "res://assets/models/driver/driver_maps.png"
 
 static var _shared: Dictionary = {}
 enum { ALWAYS, SPLIT, WHOLE }
@@ -14,10 +17,8 @@ const HELMET_AT := Vector3(0.0, 0.73, 0.17)      # sunk into the cockpit, behind
 const HELM_AT := Vector3(0.0, 0.68, -0.31)
 const FLAP_AT := Vector3(0.0, 0.95, 2.26)
 const ACTUATOR_AT := Vector3(0.0, 0.905, 2.19)
-const SHOULDER := Vector3(0.185, 0.590, 0.235)    # mirrored for the left arm
-const HAND := Vector3(0.150, -0.030, 0.045)       # on the wheel, in its own frame
-const UPPER_ARM := 0.32
-const FORE_ARM := 0.31
+const WRIST := Vector3(0.150, -0.034, 0.085)      # end of each glove, in the wheel's frame
+const ELBOW_OUT := Vector3(0.30, -1.0, 0.0)       # where the elbows point; x is mirrored
 const ARM_PIVOT := 0.16      # where the wishbones meet the body, out from the centre line
 const ARM_SPAN := 0.48       # from there to the wheel
 ## Where each team shape carries its sponsor: the pod's flank, the front wing tip.
@@ -66,7 +67,9 @@ var _gear_label: Label3D
 var brake_heat := 0.0            # 0 .. 1, drives the glow of the discs
 var shape: Array = [0, 0, 0]     # the team's nose, sidepods and wing tips
 var _susp: Array[Node3D] = []    # the wishbones of each corner, hinged at the body
-var _arm_nodes: Array = []       # [upper, fore] per side, left first
+var _rig: Skeleton3D             # the driver's arms, posed to the hands on the wheel
+var _driver_parts: Array = []    # [MeshInstance3D, name] for every piece of the driver
+static var _driver_cache: Dictionary = {}    # file -> {name: [mesh, skin]}
 var _link: Node3D                # the DRS push link
 var _flames: Array[MeshInstance3D] = []
 var _flame_time := 0.0
@@ -100,8 +103,8 @@ static func _materials() -> Dictionary:
 		seat.albedo_color = Color(0.035, 0.035, 0.042)
 		seat.roughness = 0.85
 		var gloves := StandardMaterial3D.new()
-		gloves.albedo_color = Color(0.10, 0.10, 0.12)
-		gloves.roughness = 0.6
+		gloves.vertex_color_use_as_albedo = true    # stitching and strap are modelled in
+		gloves.roughness = 0.62
 		var glass := StandardMaterial3D.new()
 		glass.albedo_color = Color(0.55, 0.62, 0.7)
 		glass.metallic = 1.0
@@ -164,6 +167,7 @@ func set_level(value: int) -> void:
 		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.mesh(entry[1], level, shape)
 	for entry: Array in _merged:
 		(entry[0] as MeshInstance3D).mesh = CarMeshBuilder.whole(level, shape).get(entry[1], ArrayMesh.new())
+	_wear_driver()
 
 func setup(index: int, custom: Dictionary = {}) -> void:
 	driver_index = index
@@ -340,7 +344,7 @@ func setup(index: int, custom: Dictionary = {}) -> void:
 	set_compound(TireSet.Compound.MEDIUM)
 	_build_wheel_details(shared)
 	_build_helmet(data, shared)
-	_build_arms(fabric)
+	_build_driver(team, shared)
 	_build_decals(data, team)
 
 	var shadow := PlaneMesh.new()
@@ -530,22 +534,139 @@ func _build_helmet(data: Dictionary, shared: Dictionary) -> void:
 	_named("helmet", shell, _helmet)
 	_named("helmet_visor", shared["visor"], _helmet)
 	var trim := StandardMaterial3D.new()
-	trim.albedo_color = design["helmet_trim"] if design["custom"] else color.inverted()
+	# The team's accent on the pattern, unless it would vanish into the shell.
+	var accent: Color = RosterData.team_of(driver_index)["accent"]
+	var apart := absf(accent.r - color.r) + absf(accent.g - color.g) + absf(accent.b - color.b)
+	trim.albedo_color = design["helmet_trim"] if design["custom"] else (accent if apart > 0.6 else color.inverted())
 	trim.roughness = 0.2
 	# Four helmet patterns: crest, double band, halo ring, twin fins.
 	_named("helmet_trim_%d" % clampi(int(data["helmet"]), 0, 3), trim, _helmet)
 
-func _build_arms(fabric: Material) -> void:
-	_arm_nodes.clear()
-	for side in 2:
-		var pair: Array[Node3D] = []
-		for key: String in ["arm_upper", "arm_fore"]:
-			var joint := Node3D.new()
-			add_child(joint)
-			_named(key, fabric, joint).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			pair.append(joint)
-		_arm_nodes.append(pair)
+## The pieces of the driver model for this car's level of detail, shared by every car.
+static func _driver_meshes(file: int) -> Dictionary:
+	if not _driver_cache.has(file):
+		var found := {}
+		var root: Node = (load(DRIVER % file) as PackedScene).instantiate()
+		for node in root.find_children("*", "MeshInstance3D", true, false):
+			var mesh := node as MeshInstance3D
+			found[String(mesh.name)] = [mesh.mesh, mesh.skin]
+		root.free()
+		_driver_cache[file] = found
+	return _driver_cache[file]
+
+func _build_driver(team: Dictionary, shared: Dictionary) -> void:
+	_driver_parts.clear()
+	var scene: Node = (load(DRIVER % 0) as PackedScene).instantiate()
+	_rig = (scene.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D).duplicate()
+	scene.free()
+	for child in _rig.get_children():
+		_rig.remove_child(child)
+		child.free()
+	_rig.transform = Transform3D.IDENTITY
+	add_child(_rig)
+
+	var primary: Color = design["primary"] if design["custom"] else team["primary"]
+	var secondary: Color = design["secondary"] if design["custom"] else team["secondary"]
+	var suit := ShaderMaterial.new()
+	suit.shader = SUIT
+	suit.set_shader_parameter("maps", load(DRIVER_MAPS))
+	suit.set_shader_parameter("primary", primary)
+	suit.set_shader_parameter("secondary", secondary)
+	suit.set_shader_parameter("accent", design["accent"] if design["custom"] else team["accent"])
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = secondary
+	trim.roughness = 0.85
+	var webbing := StandardMaterial3D.new()
+	webbing.albedo_color = Color(0.028, 0.028, 0.034)
+	webbing.roughness = 0.8
+	var looks := {"suit": suit, "trim": trim, "dark": webbing, "hans": shared["carbon"], "metal": shared["metal"]}
+	for key: String in ["suit", "trim", "dark", "hans", "metal"]:
+		var mi := MeshInstance3D.new()
+		mi.name = key
+		mi.material_override = looks[key]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rig.add_child(mi)
+		mi.skeleton = NodePath("..")
+		_driver_parts.append([mi, key])
+	_wear_driver()
+
+	# The team's backer on both sleeves, riding with the upper arms.
+	var ink := Color.WHITE if primary.get_luminance() < 0.5 else Color(0.05, 0.05, 0.07)
+	for tag: String in ["upper_l", "upper_r"]:
+		var bone := _rig.find_bone(tag)
+		var rest := _rig.get_bone_global_rest(bone)
+		var from := rest.origin
+		var to := _rig.get_bone_global_rest(_rig.find_bone(tag.replace("upper", "fore"))).origin
+		var along := (to - from).normalized()
+		var out := Vector3(signf(from.x), 0.9, 0.0)
+		out = (out - along * out.dot(along)).normalized()
+		var arm := BoneAttachment3D.new()
+		_rig.add_child(arm)
+		arm.bone_name = tag
+		var label := Label3D.new()
+		label.text = String(team["sponsor"])
+		label.font_size = 48
+		label.pixel_size = 0.00042
+		label.outline_size = 0
+		label.modulate = ink
+		label.double_sided = false
+		var reading := along if from.x > 0.0 else -along
+		var basis := Basis(reading, out.cross(reading).normalized(), out)
+		label.transform = rest.affine_inverse() * Transform3D(basis, from.lerp(to, 0.42) + out * 0.068)
+		label.visibility_range_end = 14.0
+		arm.add_child(label)
 	_pose_arms()
+
+## The player's car wears the fine suit, every other car the light one.
+func _wear_driver() -> void:
+	var meshes := _driver_meshes(0 if level == CarMeshBuilder.PLAYER else 1)
+	for entry: Array in _driver_parts:
+		var mi := entry[0] as MeshInstance3D
+		var found: Array = meshes.get(entry[1], [null, null])
+		mi.mesh = found[0]
+		mi.skin = found[1]
+
+## Two-bone reach from each shoulder to the end of its glove on the wheel.  Both bone
+## lengths are the model's own, so the arms never stretch.
+func _pose_arms() -> void:
+	if _rig == null:
+		return
+	var root := _rig.get_bone_global_pose(_rig.find_bone("root")).affine_inverse()
+	for i in 2:
+		var tag: String = "l" if i == 0 else "r"
+		var side := -1.0 if i == 0 else 1.0
+		var bones := [_rig.find_bone("upper_" + tag), _rig.find_bone("fore_" + tag), _rig.find_bone("hand_" + tag)]
+		var rest: Array = bones.map(func(b: int) -> Transform3D: return _rig.get_bone_global_rest(b))
+		var shoulder: Vector3 = (rest[0] as Transform3D).origin
+		var elbow_rest: Vector3 = (rest[1] as Transform3D).origin
+		var wrist_rest: Vector3 = (rest[2] as Transform3D).origin
+		var upper := shoulder.distance_to(elbow_rest)
+		var fore := elbow_rest.distance_to(wrist_rest)
+		var wrist := grip_point(i)
+		var reach := wrist - shoulder
+		var d := clampf(reach.length(), 0.05, upper + fore - 0.001)
+		var dir := reach.normalized()
+		var along := (upper * upper - fore * fore + d * d) / (2.0 * d)
+		var out := sqrt(maxf(upper * upper - along * along, 0.0))
+		var pole := Vector3(side * ELBOW_OUT.x, ELBOW_OUT.y, ELBOW_OUT.z)
+		var elbow := shoulder + dir * along + (pole - dir * pole.dot(dir)).normalized() * out
+		var held := shoulder + dir * d
+		# The turn from the modelled pose to this one, the plane of the bent arm included.
+		var flat_rest := (elbow_rest - shoulder).cross(wrist_rest - elbow_rest)
+		var flat := (elbow - shoulder).cross(held - elbow)
+		var swing_upper := _frame(elbow - shoulder, flat) * _frame(elbow_rest - shoulder, flat_rest).inverse()
+		var swing_fore := _frame(held - elbow, flat) * _frame(wrist_rest - elbow_rest, flat_rest).inverse()
+		var joints := [shoulder, elbow, held]
+		var swings := [swing_upper, swing_fore, swing_fore]
+		for k in 3:
+			var pose := root * Transform3D((swings[k] as Basis) * (rest[k] as Transform3D).basis, joints[k])
+			_rig.set_bone_pose_position(bones[k], pose.origin)
+			_rig.set_bone_pose_rotation(bones[k], pose.basis.get_rotation_quaternion())
+
+static func _frame(way: Vector3, flat: Vector3) -> Basis:
+	var x := way.normalized()
+	var z := (flat - x * flat.dot(x)).normalized()
+	return Basis(x, z.cross(x), z)
 
 ## Lays a metre-long part (along -z) from one point to another.
 func _stretch(node: Node3D, from: Vector3, to: Vector3) -> void:
@@ -555,22 +676,6 @@ func _stretch(node: Node3D, from: Vector3, to: Vector3) -> void:
 	var basis := Basis.looking_at(along / long, up)
 	basis.z *= long
 	node.transform = Transform3D(basis, from)
-
-## Two-bone reach from each shoulder to its hand on the wheel, elbows out and down.
-func _pose_arms() -> void:
-	for i in _arm_nodes.size():
-		var side := -1.0 if i == 0 else 1.0
-		var shoulder := Vector3(side * SHOULDER.x, SHOULDER.y, SHOULDER.z)
-		var hand := _helm.transform * Vector3(side * HAND.x, HAND.y, HAND.z)
-		var reach := hand - shoulder
-		var d := clampf(reach.length(), 0.05, UPPER_ARM + FORE_ARM - 0.001)
-		var dir := reach.normalized()
-		var along := (UPPER_ARM * UPPER_ARM - FORE_ARM * FORE_ARM + d * d) / (2.0 * d)
-		var out := sqrt(maxf(UPPER_ARM * UPPER_ARM - along * along, 0.0))
-		var pole := Vector3(side, -0.8, 0.0)
-		var elbow := shoulder + dir * along + (pole - dir * pole.dot(dir)).normalized() * out
-		_stretch(_arm_nodes[i][0], shoulder, elbow)
-		_stretch(_arm_nodes[i][1], elbow, hand)
 
 func _pose_link() -> void:
 	_stretch(_link, ACTUATOR_AT, _flap.transform * Vector3(0.0, 0.012, 0.10))
@@ -582,8 +687,27 @@ func flap_angle() -> float:
 func suspension_angle(wheel: int) -> float:
 	return _susp[wheel].rotation.z
 
-func arm_transform(side: int) -> Transform3D:
-	return (_arm_nodes[side][1] as Node3D).transform
+func driver_skeleton() -> Skeleton3D:
+	return _rig
+
+func driver_suit() -> MeshInstance3D:
+	return _driver_parts[0][0] if not _driver_parts.is_empty() else null
+
+## Shoulder, elbow and wrist of one arm as posed; 0 is the left.
+func arm_joints(side: int) -> Array:
+	var tag: String = "l" if side == 0 else "r"
+	return ["upper_", "fore_", "hand_"].map(func(n: String) -> Vector3: return _rig.get_bone_global_pose(_rig.find_bone(n + tag)).origin)
+
+## Where the glove on that side ends, which is where the wrist has to be.
+func grip_point(side: int) -> Vector3:
+	return _helm.transform * Vector3((-1.0 if side == 0 else 1.0) * WRIST.x, WRIST.y, WRIST.z)
+
+func turn_wheel(angle: float) -> void:
+	_helm.rotation.z = angle
+	_pose_arms()
+
+func head_turn() -> Vector3:
+	return _helmet.rotation
 
 func disc_glow() -> float:
 	return _disc_material.emission_energy_multiplier
@@ -774,6 +898,12 @@ func _animate_details(delta: float, car: FormulaCarController, steer: float) -> 
 	if absf(_helm.rotation.z - turn) > 0.01:
 		_helm.rotation.z = turn
 		_pose_arms()
+	# The head looks into the corner and goes forward with the brakes.
+	var look := clampf(-steer * 1.4, -0.22, 0.22)
+	var nod := -car.brake * clampf(car.speed() / 30.0, 0.0, 1.0) * 0.09
+	_helmet.rotation.y = lerpf(_helmet.rotation.y, look, minf(delta * 6.0, 1.0))
+	_helmet.rotation.x = lerpf(_helmet.rotation.x, nod, minf(delta * 8.0, 1.0))
+	_helmet.position = HELMET_AT + Vector3(0, 0, _helmet.rotation.x * 0.12)
 	var shown := str(car.gear)
 	if _gear_label.text != shown:
 		_gear_label.text = shown
