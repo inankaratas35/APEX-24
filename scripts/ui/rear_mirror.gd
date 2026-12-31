@@ -27,7 +27,7 @@ const RATE := 1.0 / 30.0
 const RESOLUTION := 1.0             # of the pixels it covers
 const FOV := 54.0                   # across
 const EYE := Vector3(0.0, 1.12, 2.95)   # just behind the rear wing: the own car is not in it
-const REACH := 130.0
+const REACH := 75.0               # the sun shadows are drawn again for this view: keep it short
 const COSTLY: Array[String] = ["glow_enabled", "ssr_enabled", "ssao_enabled", "ssil_enabled", "sdfgi_enabled", "volumetric_fog_enabled"]
 ## Render layer of what cannot be made out in the glass: crowd, grass, fence wire, the
 ## drivers' arms.  The mirror does not draw it.

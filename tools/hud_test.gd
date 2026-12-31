@@ -135,6 +135,8 @@ func _run() -> void:
 	# It draws the road behind again, shadows and all, so what cannot be made out in it is left out.
 	var unseen: int = RearMirror.UNSEEN
 	_check(rear.lens().cull_mask & unseen == 0, "the mirror skips the fine-detail layer")
+	# The sun shadows are worked out again for every view that looks: a long one costs frames.
+	_check(rear.lens().far <= 80.0, "the mirror only looks a short way (%.0f m)" % rear.lens().far)
 	var fences: Array = race.track.find_children("Fence*", "MeshInstance3D", true, false)
 	_check(not fences.is_empty() and fences.all(func(n: MeshInstance3D) -> bool: return n.layers == unseen), "fence wire is not in it (%d pieces)" % fences.size())
 	for kind: String in ["Crowd", "VergeGrass"]:
